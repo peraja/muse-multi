@@ -12,11 +12,11 @@
   </p>
 
   <p>
-    <a href="https://github.com/peraja/muse-multi/releases/download/v1.3.1-custom/MuseMulti-v1.3.1-custom.apk">
-      <img src="https://img.shields.io/badge/DOWNLOAD_APK_(.APK)-V1.3.1_%E2%80%A2_~16_MB-2D7FF9?style=for-the-badge&labelColor=4A4D55" alt="Download APK v1.3.1" />
+    <a href="https://github.com/peraja/muse-multi/releases/download/v1.3.2/MuseMulti-v1.3.2.apk">
+      <img src="https://img.shields.io/badge/DOWNLOAD_APK_(.APK)-V1.3.2_%E2%80%A2_~16_MB-2D7FF9?style=for-the-badge&labelColor=4A4D55" alt="Download APK v1.3.2" />
     </a>
     &nbsp;
-    <a href="https://github.com/peraja/muse-multi/releases/tag/v1.3.1-custom">
+    <a href="https://github.com/peraja/muse-multi/releases/tag/v1.3.2">
       <img src="https://img.shields.io/badge/HALAMAN_RELEASES-CHANGELOG-1F2328?style=for-the-badge&logo=github&labelColor=555860" alt="Halaman Releases" />
     </a>
   </p>
@@ -42,11 +42,11 @@
 
 Unduh file installer langsung tanpa perlu build ulang:
 
-- **Direct APK (`v1.3.1`)**: [MuseMulti-v1.3.1-custom.apk](https://github.com/peraja/muse-multi/releases/download/v1.3.1-custom/MuseMulti-v1.3.1-custom.apk) (~16 MB)
+- **Direct APK (`v1.3.2`)**: [MuseMulti-v1.3.2.apk](https://github.com/peraja/muse-multi/releases/download/v1.3.2/MuseMulti-v1.3.2.apk) (~16 MB)
 - **Semua Rilis & Catatan Perubahan**: [GitHub Releases](https://github.com/peraja/muse-multi/releases)
 
 ### Langkah Pemasangan
-1. Unduh file **`MuseMulti-v1.3.1-custom.apk`** di perangkat Android (minimal Android 8.0 / API 26).
+1. Unduh file **`MuseMulti-v1.3.2.apk`** di perangkat Android (minimal Android 8.0 / API 26).
 2. Buka file APK lalu izinkan pemasangan dari sumber tidak dikenal jika diminta sistem.
 3. Jalankan **Muse Multi**, buat kartu akun baru, dan login ke `https://muse.ai` pada masing-masing profil.
 
@@ -60,6 +60,7 @@ Unduh file installer langsung tanpa perlu build ulang:
 - **Avatar Galeri & Tema Kartu**: Pilih foto langsung dari galeri HP (tersimpan lokal secara permanen), pakai 7 ikon bawaan, atau ganti 6 tema gradien kartu.
 - **Toolbar Navigasi di Atas WebView**: Tombol **Home**, dropdown **Ganti Akun** cepat (beserta avatar dan sisa kuota), **Sync Kuota**, **Reload**, serta pintasan **Chats**, **Search**, dan **Settings** tanpa menutupi layar chat.
 - **Badge Pesan Masuk Dalam Aplikasi**: Tab akun yang aktif di RAM tetap memantau balasan baru di latar belakang dan menyalakan ikon pesan merah di kartu akun, grid mini, bottom bar, serta dropdown toolbar. Begitu akun dibuka, badge otomatis hilang.
+- **Auto-Update dari GitHub Releases**: Otomatis memeriksa rilis terbaru dari repo GitHub saat aplikasi dibuka, menampilkan banner & popup catatan rilis, mengunduh APK dengan progress bar, dan membuka installer Android langsung dari dalam aplikasi.
 - **Monitor & Manajemen Sesi**: Pantau waktu respon `muse.ai`, pemakaian RAM perangkat, heap aplikasi, grafik aktivitas 7 hari, status kuota semua akun dengan tombol `Sync` / `Buka`, serta tombol **Bebaskan** untuk melegakan memori WebView tanpa menghapus login.
 
 ---

@@ -24,7 +24,9 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
+import com.museai.container.AppUpdateInfo
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,6 +49,12 @@ fun MonitorPage(
     telemetry: HomeTelemetry,
     dailyActivity: List<DailyActivityPoint>,
     warmAccountIds: Set<String>,
+    installedVersion: String = "1.3.2",
+    availableUpdate: AppUpdateInfo? = null,
+    isCheckingUpdate: Boolean = false,
+    updateStatusMessage: String? = null,
+    onCheckUpdateClick: () -> Unit = {},
+    onOpenUpdateDialog: () -> Unit = {},
     onRefreshTelemetry: () -> Unit,
     onAddAccountClick: () -> Unit,
     onOpenAccount: (MuseAccount) -> Unit,
@@ -425,6 +433,81 @@ fun MonitorPage(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Card 4: Versi Aplikasi & Cek Update GitHub
+        item(key = "app_update_card", contentType = "app_update") {
+            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                EditorialCard(
+                    shape = RoundedCornerShape(24.dp),
+                    containerColor = MuseColors.SurfaceWhite,
+                    borderColor = if (availableUpdate != null) MuseColors.AccentBorder else MuseColors.BorderSubtle
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (availableUpdate != null) MuseColors.AccentSoft else MuseColors.SurfaceSoft,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SystemUpdate,
+                                        contentDescription = null,
+                                        tint = if (availableUpdate != null) MuseColors.Accent else MuseColors.TextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Muse Multi v$installedVersion",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MuseColors.TextPrimary
+                                )
+                                Text(
+                                    text = updateStatusMessage
+                                        ?: "Cek rilis terbaru dari GitHub peraja/muse-multi",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    color = if (availableUpdate != null) MuseColors.AccentText else MuseColors.TextSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                if (availableUpdate != null) onOpenUpdateDialog() else onCheckUpdateClick()
+                            },
+                            enabled = !isCheckingUpdate,
+                            shape = CircleShape,
+                            color = if (availableUpdate != null) MuseColors.Accent else MuseColors.SurfaceSoft
+                        ) {
+                            Text(
+                                text = when {
+                                    isCheckingUpdate -> "Mengecek..."
+                                    availableUpdate != null -> "Update"
+                                    else -> "Cek Update"
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (availableUpdate != null) Color.White else MuseColors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            )
                         }
                     }
                 }

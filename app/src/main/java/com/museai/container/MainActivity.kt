@@ -46,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private lateinit var accountRepository: AccountRepository
@@ -103,6 +104,16 @@ class MainActivity : ComponentActivity() {
     private var webViewRenderEpoch by mutableIntStateOf(0)
     private var sessionStartElapsedMs: Long = 0L
 
+    private var installedVersion by mutableStateOf("1.3.2")
+    private var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
+    private var showUpdateDialog by mutableStateOf(false)
+    private var isCheckingUpdate by mutableStateOf(false)
+    private var updateStatusMessage by mutableStateOf<String?>(null)
+    private var isDownloadingUpdate by mutableStateOf(false)
+    private var downloadProgress by mutableIntStateOf(0)
+    private var downloadError by mutableStateOf<String?>(null)
+    private var downloadedApkFile by mutableStateOf<File?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -119,9 +130,11 @@ class MainActivity : ComponentActivity() {
         }
         accounts = accountRepository.loadAccounts()
         dailyActivity = accountRepository.loadRecentDailyActivity()
+        installedVersion = GitHubUpdateManager.getInstalledVersionName(this)
         MuseNotificationHelper.ensureChannels(this)
         requestNotificationPermissionIfNeeded()
         handleNotificationIntent(intent)
+        checkForAppUpdate(manual = false)
 
         if (!webViewManager.isMultiProfileSupported) {
             Toast.makeText(
@@ -198,7 +211,22 @@ class MainActivity : ComponentActivity() {
                             if (!synced) {
                                 openAccount(target)
                             }
-                        }
+                        },
+                        installedVersion = installedVersion,
+                        availableUpdate = availableUpdate,
+                        showUpdateDialog = showUpdateDialog,
+                        isCheckingUpdate = isCheckingUpdate,
+                        updateStatusMessage = updateStatusMessage,
+                        isDownloadingUpdate = isDownloadingUpdate,
+                        downloadProgress = downloadProgress,
+                        downloadError = downloadError,
+                        hasDownloadedApk = downloadedApkFile?.exists() == true,
+                        onCheckUpdateClick = { checkForAppUpdate(manual = true) },
+                        onOpenUpdateDialog = { showUpdateDialog = true },
+                        onDismissUpdateDialog = {
+                            if (!isDownloadingUpdate) showUpdateDialog = false
+                        },
+                        onStartUpdateDownload = { startOrInstallUpdate() }
                     )
 
                     if (showAddSheet) {
@@ -616,6 +644,72 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun checkForAppUpdate(manual: Boolean) {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        if (manual) {
+            updateStatusMessage = "Memeriksa rilis terbaru di GitHub..."
+        }
+        lifecycleScope.launch {
+            when (val result = GitHubUpdateManager.checkForUpdate(installedVersion)) {
+                is UpdateCheckResult.Available -> {
+                    availableUpdate = result.info
+                    updateStatusMessage = "Update v${result.info.latestVersion} tersedia"
+                    if (manual) {
+                        showUpdateDialog = true
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    availableUpdate = null
+                    updateStatusMessage = "Sudah versi terbaru (v${result.currentVersion})"
+                    if (manual) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Muse Multi sudah versi terbaru (v${result.currentVersion})",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    if (manual) {
+                        updateStatusMessage = result.message
+                        Toast.makeText(this@MainActivity, result.message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            isCheckingUpdate = false
+        }
+    }
+
+    private fun startOrInstallUpdate() {
+        val info = availableUpdate ?: return
+        val existingFile = downloadedApkFile
+        if (existingFile != null && existingFile.exists()) {
+            GitHubUpdateManager.installApk(this, existingFile)
+            return
+        }
+        if (isDownloadingUpdate) return
+
+        isDownloadingUpdate = true
+        downloadProgress = 0
+        downloadError = null
+
+        lifecycleScope.launch {
+            val result = GitHubUpdateManager.downloadApk(
+                context = this@MainActivity,
+                info = info,
+                onProgress = { pct -> downloadProgress = pct }
+            )
+            isDownloadingUpdate = false
+            result.onSuccess { apkFile ->
+                downloadedApkFile = apkFile
+                GitHubUpdateManager.installApk(this@MainActivity, apkFile)
+            }.onFailure { err ->
+                downloadError = err.localizedMessage ?: "Gagal mengunduh file APK"
+            }
         }
     }
 

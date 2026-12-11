@@ -31,8 +31,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +57,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -86,6 +90,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import com.museai.container.AppUpdateInfo
 import com.museai.container.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -129,6 +134,19 @@ fun AccountSwitcherScreen(
     onCloseWarmTab: (MuseAccount) -> Unit,
     onCloseAllWarmTabs: () -> Unit,
     onSyncAccountQuota: (MuseAccount) -> Unit,
+    installedVersion: String = "1.3.2",
+    availableUpdate: AppUpdateInfo? = null,
+    showUpdateDialog: Boolean = false,
+    isCheckingUpdate: Boolean = false,
+    updateStatusMessage: String? = null,
+    isDownloadingUpdate: Boolean = false,
+    downloadProgress: Int = 0,
+    downloadError: String? = null,
+    hasDownloadedApk: Boolean = false,
+    onCheckUpdateClick: () -> Unit = {},
+    onOpenUpdateDialog: () -> Unit = {},
+    onDismissUpdateDialog: () -> Unit = {},
+    onStartUpdateDownload: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var inspectingAccountId by remember { mutableStateOf<String?>(null) }
@@ -157,6 +175,8 @@ fun AccountSwitcherScreen(
                         selectedFilter = selectedFilter,
                         telemetry = telemetry,
                         warmAccountIds = warmAccountIds,
+                        availableUpdate = availableUpdate,
+                        onOpenUpdateDialog = onOpenUpdateDialog,
                         onFilterSelected = onFilterSelected,
                         onRefreshTelemetry = onRefreshTelemetry,
                         onInspectAccount = { inspectingAccountId = it.id },
@@ -170,6 +190,12 @@ fun AccountSwitcherScreen(
                         telemetry = telemetry,
                         dailyActivity = dailyActivity,
                         warmAccountIds = warmAccountIds,
+                        installedVersion = installedVersion,
+                        availableUpdate = availableUpdate,
+                        isCheckingUpdate = isCheckingUpdate,
+                        updateStatusMessage = updateStatusMessage,
+                        onCheckUpdateClick = onCheckUpdateClick,
+                        onOpenUpdateDialog = onOpenUpdateDialog,
                         onRefreshTelemetry = onRefreshTelemetry,
                         onAddAccountClick = onAddAccountClick,
                         onOpenAccount = onOpenAccount,
@@ -282,6 +308,19 @@ fun AccountSwitcherScreen(
             }
         )
     }
+
+    if (showUpdateDialog && availableUpdate != null) {
+        AppUpdateDialog(
+            installedVersion = installedVersion,
+            updateInfo = availableUpdate,
+            isDownloading = isDownloadingUpdate,
+            downloadProgress = downloadProgress,
+            downloadError = downloadError,
+            hasDownloadedApk = hasDownloadedApk,
+            onDismiss = onDismissUpdateDialog,
+            onDownloadOrInstall = onStartUpdateDownload
+        )
+    }
 }
 
 @Composable
@@ -290,6 +329,8 @@ private fun AccountsPage(
     selectedFilter: AccountFilter,
     telemetry: HomeTelemetry,
     warmAccountIds: Set<String>,
+    availableUpdate: AppUpdateInfo?,
+    onOpenUpdateDialog: () -> Unit,
     onFilterSelected: (AccountFilter) -> Unit,
     onRefreshTelemetry: () -> Unit,
     onInspectAccount: (MuseAccount) -> Unit,
@@ -413,6 +454,62 @@ private fun AccountsPage(
                                     contentDescription = "Tambah akun",
                                     tint = MuseColors.Accent,
                                     modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Update available banner (shown automatically when a newer GitHub Release exists)
+        if (availableUpdate != null) {
+            item(key = "update_banner", contentType = "update_banner") {
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Surface(
+                        onClick = onOpenUpdateDialog,
+                        shape = RoundedCornerShape(16.dp),
+                        color = MuseColors.AccentSoft,
+                        border = BorderStroke(1.dp, MuseColors.AccentBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                tint = MuseColors.Accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Update v${availableUpdate.latestVersion} tersedia",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MuseColors.AccentText,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "Ketuk untuk melihat catatan rilis dan pasang APK terbaru",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    color = MuseColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MuseColors.Accent
+                            ) {
+                                Text(
+                                    text = "Update",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
                             }
                         }
@@ -1984,6 +2081,158 @@ private fun ConfirmActionDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Batal", color = MuseColors.TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun AppUpdateDialog(
+    installedVersion: String,
+    updateInfo: AppUpdateInfo,
+    isDownloading: Boolean,
+    downloadProgress: Int,
+    downloadError: String?,
+    hasDownloadedApk: Boolean,
+    onDismiss: () -> Unit,
+    onDownloadOrInstall: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MuseColors.SurfaceWhite,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MuseColors.AccentSoft,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = MuseColors.Accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = "Update Tersedia",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MuseColors.TextPrimary
+                    )
+                    Text(
+                        text = "v$installedVersion -> v${updateInfo.latestVersion}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MuseColors.AccentText
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = updateInfo.releaseTitle,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MuseColors.TextPrimary
+                )
+
+                if (updateInfo.releaseNotes.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MuseColors.SurfaceSoft,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(148.dp)
+                    ) {
+                        Text(
+                            text = updateInfo.releaseNotes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MuseColors.TextSecondary,
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp)
+                        )
+                    }
+                }
+
+                if (updateInfo.apkSizeBytes > 0L) {
+                    Text(
+                        text = "Ukuran file: ${formatBytes(updateInfo.apkSizeBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MuseColors.TextMuted
+                    )
+                }
+
+                if (isDownloading) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Mengunduh APK...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MuseColors.TextSecondary
+                            )
+                            Text(
+                                text = "$downloadProgress%",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MuseColors.AccentText
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { downloadProgress / 100f },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape),
+                            color = MuseColors.Accent,
+                            trackColor = MuseColors.SurfaceSoft
+                        )
+                    }
+                }
+
+                if (!downloadError.isNullOrBlank()) {
+                    Text(
+                        text = downloadError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MuseColors.StatusDanger
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDownloadOrInstall,
+                enabled = !isDownloading,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MuseColors.Accent,
+                    contentColor = Color.White
+                )
+            ) {
+                Text(
+                    text = when {
+                        isDownloading -> "Mengunduh..."
+                        hasDownloadedApk -> "Pasang Sekarang"
+                        else -> "Unduh & Pasang"
+                    },
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isDownloading
+            ) {
+                Text("Nanti", color = MuseColors.TextSecondary)
             }
         }
     )
