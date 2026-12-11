@@ -25,6 +25,7 @@
     <img src="https://img.shields.io/badge/OS-Android_8.0%2B_(API_26%2B)-2D7FF9?style=flat-square&labelColor=4A4D55" alt="Android 8.0+" />
     <img src="https://img.shields.io/badge/Built_with-Kotlin_%2B_Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white&labelColor=4A4D55" alt="Built with Kotlin + Compose" />
     <img src="https://img.shields.io/badge/Install-Direct_APK-189E68?style=flat-square&labelColor=4A4D55" alt="Direct APK" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F2994A?style=flat-square&labelColor=4A4D55" alt="MIT License" /></a>
   </p>
 
   <p>
@@ -103,3 +104,9 @@ Unduh file installer langsung tanpa perlu build ulang:
 - **Isolated Profiles**: Every account keeps separate cookies, localStorage, and WebView data.
 - **Card-Stack Switcher**: Swipe up or down to cycle accounts with tactile sound, tap a card to inspect Weekly/Additional token quotas, and tap `↗` to enter the workspace.
 - **Direct Connection**: No proxy or third-party server is used; all chats and quotas connect directly to `https://muse.ai` over HTTPS (`usesCleartextTraffic="false"`).
+
+---
+
+## Lisensi
+
+Proyek ini menggunakan lisensi **MIT**. Lihat file [LICENSE](LICENSE) untuk detail lengkap.
