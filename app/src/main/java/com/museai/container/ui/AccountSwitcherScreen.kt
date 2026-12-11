@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -134,7 +135,7 @@ fun AccountSwitcherScreen(
     onCloseWarmTab: (MuseAccount) -> Unit,
     onCloseAllWarmTabs: () -> Unit,
     onSyncAccountQuota: (MuseAccount) -> Unit,
-    installedVersion: String = "1.3.2",
+    installedVersion: String = "1.3.3",
     availableUpdate: AppUpdateInfo? = null,
     showUpdateDialog: Boolean = false,
     isCheckingUpdate: Boolean = false,
@@ -143,10 +144,14 @@ fun AccountSwitcherScreen(
     downloadProgress: Int = 0,
     downloadError: String? = null,
     hasDownloadedApk: Boolean = false,
+    cardSoundEnabled: Boolean = true,
+    backgroundMonitorEnabled: Boolean = true,
     onCheckUpdateClick: () -> Unit = {},
     onOpenUpdateDialog: () -> Unit = {},
     onDismissUpdateDialog: () -> Unit = {},
     onStartUpdateDownload: () -> Unit = {},
+    onToggleCardSound: (Boolean) -> Unit = {},
+    onToggleBackgroundMonitor: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var inspectingAccountId by remember { mutableStateOf<String?>(null) }
@@ -190,12 +195,6 @@ fun AccountSwitcherScreen(
                         telemetry = telemetry,
                         dailyActivity = dailyActivity,
                         warmAccountIds = warmAccountIds,
-                        installedVersion = installedVersion,
-                        availableUpdate = availableUpdate,
-                        isCheckingUpdate = isCheckingUpdate,
-                        updateStatusMessage = updateStatusMessage,
-                        onCheckUpdateClick = onCheckUpdateClick,
-                        onOpenUpdateDialog = onOpenUpdateDialog,
                         onRefreshTelemetry = onRefreshTelemetry,
                         onAddAccountClick = onAddAccountClick,
                         onOpenAccount = onOpenAccount,
@@ -214,6 +213,22 @@ fun AccountSwitcherScreen(
                         onCloseAllWarmTabs = onCloseAllWarmTabs,
                         onResetSession = { resettingAccount = it }
                     )
+
+                    HomeTab.SETTINGS -> SettingsPage(
+                        installedVersion = installedVersion,
+                        availableUpdate = availableUpdate,
+                        isCheckingUpdate = isCheckingUpdate,
+                        updateStatusMessage = updateStatusMessage,
+                        cardSoundEnabled = cardSoundEnabled,
+                        backgroundMonitorEnabled = backgroundMonitorEnabled,
+                        warmCount = warmAccountIds.size,
+                        profileStorageBytes = telemetry.profileStorageBytes,
+                        onCheckUpdateClick = onCheckUpdateClick,
+                        onOpenUpdateDialog = onOpenUpdateDialog,
+                        onToggleCardSound = onToggleCardSound,
+                        onToggleBackgroundMonitor = onToggleBackgroundMonitor,
+                        onCloseAllWarmTabs = onCloseAllWarmTabs
+                    )
                 }
             }
 
@@ -221,9 +236,9 @@ fun AccountSwitcherScreen(
             EditorialBottomNavBar(
                 selectedTab = selectedHomeTab,
                 totalUnread = totalUnread,
+                hasUpdateAvailable = availableUpdate != null,
                 onTabSelected = onHomeTabSelected,
                 onAddClick = onAddAccountClick,
-                onRefreshClick = onRefreshTelemetry,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
@@ -1541,9 +1556,9 @@ internal fun DotMatrixIndicator(
 private fun EditorialBottomNavBar(
     selectedTab: HomeTab,
     totalUnread: Int,
+    hasUpdateAvailable: Boolean,
     onTabSelected: (HomeTab) -> Unit,
     onAddClick: () -> Unit,
-    onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1600,10 +1615,11 @@ private fun EditorialBottomNavBar(
                 onClick = { onTabSelected(HomeTab.SESSIONS) }
             )
             BottomNavIconItem(
-                icon = Icons.Rounded.Refresh,
-                label = "Segarkan",
-                selected = false,
-                onClick = onRefreshClick
+                icon = Icons.Rounded.Settings,
+                label = "Pengaturan",
+                selected = selectedTab == HomeTab.SETTINGS,
+                badgeCount = if (hasUpdateAvailable) 1 else 0,
+                onClick = { onTabSelected(HomeTab.SETTINGS) }
             )
         }
     }

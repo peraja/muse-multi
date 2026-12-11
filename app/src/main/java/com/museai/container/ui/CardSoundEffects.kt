@@ -16,6 +16,9 @@ import kotlin.math.sin
  * Safe on all Android 8+ devices and non-blocking on Dispatchers.Default.
  */
 object CardSoundEffects {
+    @Volatile
+    var enabled: Boolean = true
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private const val SAMPLE_RATE = 24000
 
@@ -33,6 +36,7 @@ object CardSoundEffects {
     }
 
     fun playCardSwap() {
+        if (!enabled) return
         scope.launch {
             runCatching {
                 val samples = swapPcm

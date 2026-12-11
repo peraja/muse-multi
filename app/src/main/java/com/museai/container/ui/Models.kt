@@ -17,7 +17,8 @@ enum class AccountFilter(val label: String) {
 enum class HomeTab(val label: String) {
     ACCOUNTS("Akun"),
     MONITOR("Monitor"),
-    SESSIONS("Sesi")
+    SESSIONS("Sesi"),
+    SETTINGS("Pengaturan")
 }
 
 enum class AccentPreset(

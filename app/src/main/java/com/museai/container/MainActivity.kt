@@ -35,6 +35,7 @@ import com.museai.container.ui.AccountFilter
 import com.museai.container.ui.AccountStatus
 import com.museai.container.ui.AccountSwitcherScreen
 import com.museai.container.ui.AddAccountSheet
+import com.museai.container.ui.CardSoundEffects
 import com.museai.container.ui.DailyActivityPoint
 import com.museai.container.ui.HomeTab
 import com.museai.container.ui.HomeTelemetry
@@ -104,7 +105,7 @@ class MainActivity : ComponentActivity() {
     private var webViewRenderEpoch by mutableIntStateOf(0)
     private var sessionStartElapsedMs: Long = 0L
 
-    private var installedVersion by mutableStateOf("1.3.2")
+    private var installedVersion by mutableStateOf("1.3.3")
     private var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
     private var showUpdateDialog by mutableStateOf(false)
     private var isCheckingUpdate by mutableStateOf(false)
@@ -113,6 +114,8 @@ class MainActivity : ComponentActivity() {
     private var downloadProgress by mutableIntStateOf(0)
     private var downloadError by mutableStateOf<String?>(null)
     private var downloadedApkFile by mutableStateOf<File?>(null)
+    private var cardSoundEnabled by mutableStateOf(true)
+    private var backgroundMonitorEnabled by mutableStateOf(true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,6 +134,10 @@ class MainActivity : ComponentActivity() {
         accounts = accountRepository.loadAccounts()
         dailyActivity = accountRepository.loadRecentDailyActivity()
         installedVersion = GitHubUpdateManager.getInstalledVersionName(this)
+        val appPrefs = getSharedPreferences("muse_app_prefs", MODE_PRIVATE)
+        cardSoundEnabled = appPrefs.getBoolean("card_sound_enabled", true)
+        backgroundMonitorEnabled = appPrefs.getBoolean("bg_monitor_enabled", true)
+        CardSoundEffects.enabled = cardSoundEnabled
         MuseNotificationHelper.ensureChannels(this)
         requestNotificationPermissionIfNeeded()
         handleNotificationIntent(intent)
@@ -151,10 +158,10 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(activeAccountId, selectedHomeTab) {
                     configureSystemBars(isHome = activeAccountId == null, homeTab = selectedHomeTab)
                     if (activeAccountId == null) {
-                        val isTelemetryTab = selectedHomeTab != HomeTab.ACCOUNTS
+                        val isTelemetryTab = selectedHomeTab == HomeTab.MONITOR || selectedHomeTab == HomeTab.SESSIONS
                         refreshTelemetry(probeNetwork = telemetry.museOnline == null, checkCookies = true)
                         if (isTelemetryTab) {
-                            while (activeAccountId == null && selectedHomeTab != HomeTab.ACCOUNTS) {
+                            while (activeAccountId == null && (selectedHomeTab == HomeTab.MONITOR || selectedHomeTab == HomeTab.SESSIONS)) {
                                 delay(5000L)
                                 refreshTelemetry(probeNetwork = false, checkCookies = false)
                             }
@@ -221,12 +228,30 @@ class MainActivity : ComponentActivity() {
                         downloadProgress = downloadProgress,
                         downloadError = downloadError,
                         hasDownloadedApk = downloadedApkFile?.exists() == true,
+                        cardSoundEnabled = cardSoundEnabled,
+                        backgroundMonitorEnabled = backgroundMonitorEnabled,
                         onCheckUpdateClick = { checkForAppUpdate(manual = true) },
                         onOpenUpdateDialog = { showUpdateDialog = true },
                         onDismissUpdateDialog = {
                             if (!isDownloadingUpdate) showUpdateDialog = false
                         },
-                        onStartUpdateDownload = { startOrInstallUpdate() }
+                        onStartUpdateDownload = { startOrInstallUpdate() },
+                        onToggleCardSound = { enabled ->
+                            cardSoundEnabled = enabled
+                            CardSoundEffects.enabled = enabled
+                            getSharedPreferences("muse_app_prefs", MODE_PRIVATE)
+                                .edit().putBoolean("card_sound_enabled", enabled).apply()
+                        },
+                        onToggleBackgroundMonitor = { enabled ->
+                            backgroundMonitorEnabled = enabled
+                            getSharedPreferences("muse_app_prefs", MODE_PRIVATE)
+                                .edit().putBoolean("bg_monitor_enabled", enabled).apply()
+                            if (!enabled) {
+                                webViewManager.pauseOtherWebViews(exceptId = activeAccountId)
+                            } else {
+                                webViewManager.resumeAllWarmWebViews()
+                            }
+                        }
                     )
 
                     if (showAddSheet) {
@@ -307,7 +332,11 @@ class MainActivity : ComponentActivity() {
                             webViewManager.triggerWebAction(activeAccount.id, testId)
                         },
                         onWebViewDetached = { detachedAccountId ->
-                            webViewManager.attachToBackgroundHost(detachedAccountId, backgroundWebViewHost)
+                            if (backgroundMonitorEnabled) {
+                                webViewManager.attachToBackgroundHost(detachedAccountId, backgroundWebViewHost)
+                            } else {
+                                webViewManager.pauseOtherWebViews(exceptId = activeAccountId)
+                            }
                         }
                     )
                 }
