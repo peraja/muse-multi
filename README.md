@@ -1,32 +1,85 @@
-# Muse Multi
+<div align="center">
+  <img src="app/src/main/res/drawable-nodpi/ic_muse_mascots.png" width="190" alt="Muse Multi Mascots" />
 
-Aplikasi Android untuk menjalankan banyak akun `muse.ai` dalam satu HP tanpa saling mengganggu sesi login. Setiap profil berjalan di container WebView terpisah dengan cookie, penyimpanan lokal, dan identitas kartu sendiri.
+  <h1>Muse Multi</h1>
+
+  <p>
+    <strong>Container multi-akun Android untuk muse.ai dengan isolasi sesi penuh dan tampilan kartu geser.</strong>
+  </p>
+
+  <p>
+    <em>Lightweight Android multi-profile container for muse.ai: isolated WebView sessions, swipe-up gradient card deck, live weekly/additional token popup, custom gallery avatars, and in-app unread message badges.</em>
+  </p>
+
+  <p>
+    <a href="https://github.com/peraja/muse-multi/releases/download/v1.3.1-custom/MuseMulti-v1.3.1-custom.apk">
+      <img src="https://img.shields.io/badge/DOWNLOAD_APK_(.APK)-V1.3.1_%E2%80%A2_~16_MB-2D7FF9?style=for-the-badge&labelColor=4A4D55" alt="Download APK v1.3.1" />
+    </a>
+    &nbsp;
+    <a href="https://github.com/peraja/muse-multi/releases/tag/v1.3.1-custom">
+      <img src="https://img.shields.io/badge/HALAMAN_RELEASES-CHANGELOG-1F2328?style=for-the-badge&logo=github&labelColor=555860" alt="Halaman Releases" />
+    </a>
+  </p>
+
+  <p>
+    <img src="https://img.shields.io/badge/OS-Android_8.0%2B_(API_26%2B)-2D7FF9?style=flat-square&labelColor=4A4D55" alt="Android 8.0+" />
+    <img src="https://img.shields.io/badge/Built_with-Kotlin_%2B_Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white&labelColor=4A4D55" alt="Built with Kotlin + Compose" />
+    <img src="https://img.shields.io/badge/Install-Direct_APK-189E68?style=flat-square&labelColor=4A4D55" alt="Direct APK" />
+  </p>
+
+  <p>
+    <a href="#download">Download</a> &bull;
+    <a href="#fitur-utama">Fitur Utama</a> &bull;
+    <a href="#cara-pakai">Cara Pakai</a> &bull;
+    <a href="#build-dari-source">Build dari Source</a> &bull;
+    <a href="#english-guide">English Guide</a>
+  </p>
+</div>
 
 ---
 
-## Ringkasan Fitur
+## Download
 
-- **Dompet Kartu Akun (Swipe-Up Deck)**: Profil akun disusun bertumpuk seperti kartu fisik dengan gradien warna, pita blur di bagian bawah, serta bunyi *card-flick* dan getaran ringan tiap kali digeser ke atas atau ke bawah.
-- **Cek Token Sebelum Masuk**: Ketuk badan kartu untuk membuka ringkasan sisa kuota **Weekly** (persentase sisa dan jadwal reset) serta **Additional Tokens**. Tombol lingkaran `↗` di sudut kartu dipakai untuk langsung membuka sesi akun.
-- **Grid Mini 3 Kolom**: Daftar ringkas semua akun di bawah tumpukan kartu supaya pindah profil tetap cepat meski akun bertambah banyak.
-- **Avatar & Warna Kartu Bebas Diatur**: Ambil foto langsung dari galeri HP (disimpan secara lokal di perangkat), pilih ikon bawaan, atau ganti gradien kartu kapan saja.
-- **Toolbar Navigasi di Atas WebView**: Tombol **Home**, menu pindah akun cepat, **Sync Kuota**, **Reload**, serta pintasan **Chats**, **Search**, dan **Settings** terpasang rapi di bagian atas tanpa menghalangi area chat.
-- **Badge Pesan Baru Dalam Aplikasi**: Sesi akun yang masih aktif di RAM tetap memantau balasan baru saat kamu berada di Home atau akun lain, lalu menampilkan ikon pesan merah langsung di kartu, grid mini, bottom bar, dan dropdown toolbar. Begitu akun dibuka, badge otomatis hilang.
-- **Monitor & Manajemen Sesi**: Pantau waktu respon `muse.ai`, memori perangkat, heap aplikasi, tren buka akun 7 hari, sisa kuota tiap akun, serta bersihkan tab RAM aktif tanpa menghapus login.
+Unduh file installer langsung tanpa perlu build ulang:
+
+- **Direct APK (`v1.3.1`)**: [MuseMulti-v1.3.1-custom.apk](https://github.com/peraja/muse-multi/releases/download/v1.3.1-custom/MuseMulti-v1.3.1-custom.apk) (~16 MB)
+- **Semua Rilis & Catatan Perubahan**: [GitHub Releases](https://github.com/peraja/muse-multi/releases)
+
+### Langkah Pemasangan
+1. Unduh file **`MuseMulti-v1.3.1-custom.apk`** di perangkat Android (minimal Android 8.0 / API 26).
+2. Buka file APK lalu izinkan pemasangan dari sumber tidak dikenal jika diminta sistem.
+3. Jalankan **Muse Multi**, buat kartu akun baru, dan login ke `https://muse.ai` pada masing-masing profil.
 
 ---
 
-## Instalasi APK
+## Fitur Utama
 
-1. Buka halaman [Releases](https://github.com/peraja/muse-multi/releases/latest) lalu unduh file `.apk` terbaru.
-2. Jalankan file APK di perangkat Android (minimal Android 8.0 / API 26).
-3. Buat profil pertama, pilih avatar atau tema gradien, lalu login ke `muse.ai`.
+- **Dompet Kartu Akun (Swipe-Up Deck)**: Profil akun tersusun bertumpuk seperti kartu dengan gradien warna berbeda, pita blur di bagian bawah, serta efek bunyi *card-flick* dan getaran ringan tiap kali digeser ke atas atau ke bawah.
+- **Popup Sisa Token Weekly & Additional**: Ketuk badan kartu untuk memeriksa sisa kuota Weekly, tanggal reset, dan Additional Tokens beserta tombol kelola cepat. Ketuk ikon panah masuk (`↗`) untuk langsung masuk ke sesi akun.
+- **Grid Mini 3 Kolom**: Semua profil akun tampil ringkas di bawah tumpukan kartu supaya perpindahan akun tetap cepat tanpa scroll jauh.
+- **Avatar Galeri & Tema Kartu**: Pilih foto langsung dari galeri HP (tersimpan lokal secara permanen), pakai 7 ikon bawaan, atau ganti 6 tema gradien kartu.
+- **Toolbar Navigasi di Atas WebView**: Tombol **Home**, dropdown **Ganti Akun** cepat (beserta avatar dan sisa kuota), **Sync Kuota**, **Reload**, serta pintasan **Chats**, **Search**, dan **Settings** tanpa menutupi layar chat.
+- **Badge Pesan Masuk Dalam Aplikasi**: Tab akun yang aktif di RAM tetap memantau balasan baru di latar belakang dan menyalakan ikon pesan merah di kartu akun, grid mini, bottom bar, serta dropdown toolbar. Begitu akun dibuka, badge otomatis hilang.
+- **Monitor & Manajemen Sesi**: Pantau waktu respon `muse.ai`, pemakaian RAM perangkat, heap aplikasi, grafik aktivitas 7 hari, status kuota semua akun dengan tombol `Sync` / `Buka`, serta tombol **Bebaskan** untuk melegakan memori WebView tanpa menghapus login.
+
+---
+
+## Cara Pakai
+
+| Aksi | Cara Melakukan |
+| :--- | :--- |
+| **Ganti kartu di depan** | Geser kartu ke **atas** atau **bawah**, atau ketuk salah satu kotak di **Grid Mini 3 Kolom** |
+| **Cek sisa token Weekly & Additional** | Ketuk **badan kartu** depan untuk membuka popup kuota & menu akun |
+| **Masuk ke akun `muse.ai`** | Ketuk tombol lingkaran panah **`↗`** di kartu utama atau di grid mini |
+| **Ganti foto avatar / warna kartu** | Ketuk langsung **avatar** pada kartu, atau pilih **Avatar** dari popup kartu |
+| **Pindah akun saat sedang chat** | Ketuk **dropdown nama akun** di toolbar atas WebView, atau ketuk **Home** |
+| **Hemat RAM tanpa logout** | Buka tab **Sesi**, lalu tekan **Tutup** per akun atau **Bebaskan** |
 
 ---
 
 ## Build dari Source
 
-### Kebutuhan
+### Prasyarat
 - JDK 17 atau JDK 21
 - Android SDK (`compileSdk 34`, `minSdk 26`, `build-tools 34.0.0`)
 
@@ -41,6 +94,11 @@ Aplikasi Android untuk menjalankan banyak akun `muse.ai` dalam satu HP tanpa sal
 
 ---
 
-## Catatan Teknis
-- Dibangun dengan **Kotlin**, **Jetpack Compose (Material 3)**, dan **`androidx.webkit` (`ProfileStore`)**.
-- Aplikasi ini tidak menggunakan server perantara; seluruh percakapan, agent, dan kuota terhubung langsung ke `https://muse.ai` melalui HTTPS (`usesCleartextTraffic="false"`).
+## English Guide
+
+**Muse Multi** is a native Android container (`Kotlin` + `Jetpack Compose` + `androidx.webkit` `ProfileStore`) for running multiple isolated `https://muse.ai` accounts on a single device.
+
+- **Direct Download**: Grab the latest APK from [Releases](https://github.com/peraja/muse-multi/releases/latest) (`Android 8.0+ / API 26+`).
+- **Isolated Profiles**: Every account keeps separate cookies, localStorage, and WebView data.
+- **Card-Stack Switcher**: Swipe up or down to cycle accounts with tactile sound, tap a card to inspect Weekly/Additional token quotas, and tap `↗` to enter the workspace.
+- **Direct Connection**: No proxy or third-party server is used; all chats and quotas connect directly to `https://muse.ai` over HTTPS (`usesCleartextTraffic="false"`).
