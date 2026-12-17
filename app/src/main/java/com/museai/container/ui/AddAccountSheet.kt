@@ -81,12 +81,12 @@ fun AddAccountSheet(
                 AccountAvatar(account = previewAccount, size = 56.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Tambah Akun Baru",
+                        text = "Thêm tài khoản mới",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MuseColors.TextPrimary
                     )
                     Text(
-                        text = "Sesi WebView terisolasi untuk muse.ai",
+                        text = "Phiên WebView riêng cho muse.ai",
                         style = MaterialTheme.typography.bodySmall,
                         color = MuseColors.TextSecondary
                     )
@@ -97,8 +97,8 @@ fun AddAccountSheet(
                 value = label,
                 onValueChange = { if (it.length <= 32) label = it },
                 singleLine = true,
-                label = { Text("Nama Akun") },
-                placeholder = { Text("Contoh: Muse 1, Studio A", color = MuseColors.TextMuted) },
+                label = { Text("Tên tài khoản") },
+                placeholder = { Text("Ví dụ: Muse 1, Studio A", color = MuseColors.TextMuted) },
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = MuseColors.Accent,
@@ -116,7 +116,7 @@ fun AddAccountSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Avatar Profil",
+                    text = "Ảnh đại diện",
                     style = MaterialTheme.typography.labelLarge,
                     color = MuseColors.TextSecondary
                 )
@@ -164,7 +164,7 @@ fun AddAccountSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Tema Gradien Kartu",
+                    text = "Màu chuyển sắc thẻ",
                     style = MaterialTheme.typography.labelLarge,
                     color = MuseColors.TextSecondary
                 )
@@ -224,7 +224,7 @@ fun AddAccountSheet(
                 )
             ) {
                 Text(
-                    text = "Buat & Buka Muse AI",
+                    text = "Tạo và mở Muse AI",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                 )
             }

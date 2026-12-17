@@ -179,8 +179,9 @@ class MuseWebViewManager {
                 domStorageEnabled = true
                 databaseEnabled = true
                 cacheMode = WebSettings.LOAD_DEFAULT
-                allowFileAccess = true
-                allowContentAccess = true
+                // Đính kèm đi qua file-chooser/base64 của app, không cần file/content access trong trang
+                allowFileAccess = false
+                allowContentAccess = false
                 mediaPlaybackRequiresUserGesture = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 useWideViewPort = true
@@ -191,7 +192,7 @@ class MuseWebViewManager {
                 displayZoomControls = false
             }
 
-            addJavascriptInterface(MuseUsageBridge(context.applicationContext, account.id), "MuseContainerBridge")
+            addJavascriptInterface(MuseUsageBridge(context.applicationContext, account.id) { cachedWebViews[account.id]?.url }, "MuseContainerBridge")
 
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
@@ -201,6 +202,18 @@ class MuseWebViewManager {
                     val uri = request?.url ?: return false
                     val scheme = uri.scheme?.lowercase() ?: return false
                     if (scheme == "https" || scheme == "http") {
+                        val host = uri.host?.lowercase().orEmpty()
+                        // muse.ai + trang đăng nhập OAuth ở lại trong app;
+                        // link ngoài mở bằng trình duyệt ngoài.
+                        if (host == "muse.ai" || host.endsWith(".muse.ai") || host in AUTH_HOSTS) {
+                            return false
+                        }
+                        if (request.isForMainFrame) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            }
+                            return true
+                        }
                         return false
                     }
                     runCatching {
@@ -211,7 +224,7 @@ class MuseWebViewManager {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    if (view != null && url?.contains("muse.ai", ignoreCase = true) == true) {
+                    if (view != null && isExactMuseHost(url)) {
                         saveLastMuseUrl(context, account.id, url)
                         view.evaluateJavascript(USAGE_OBSERVER_JS, null)
                     }
@@ -734,7 +747,7 @@ class MuseWebViewManager {
 
     private fun saveLastMuseUrl(context: Context, accountId: String, rawUrl: String?) {
         val url = rawUrl?.trim() ?: return
-        if (!url.startsWith("https://") || !url.contains("muse.ai", ignoreCase = true)) return
+        if (!isExactMuseHost(url)) return
         if (isTransientMuseAuthOrCallbackUrl(url)) return
         context.applicationContext
             .getSharedPreferences(PREFS_LAST_URLS, Context.MODE_PRIVATE)
@@ -755,8 +768,7 @@ class MuseWebViewManager {
             ?.trim()
         val targetUrl = if (
             !saved.isNullOrBlank() &&
-            saved.startsWith("https://") &&
-            saved.contains("muse.ai", ignoreCase = true) &&
+            isExactMuseHost(saved) &&
             !isTransientMuseAuthOrCallbackUrl(saved)
         ) {
             saved
@@ -788,8 +800,11 @@ class MuseWebViewManager {
 
     private inner class MuseUsageBridge(
         private val appContext: Context,
-        private val accountId: String
+        private val accountId: String,
+        private val currentUrl: () -> String?
     ) {
+        /** JS bridge chỉ nhận lệnh khi trang hiện tại đúng host muse.ai. */
+        private fun isTrustedOrigin(): Boolean = isExactMuseHost(currentUrl())
         @JavascriptInterface
         fun onUrlChanged(url: String) {
             saveLastMuseUrl(appContext, accountId, url)
@@ -802,6 +817,7 @@ class MuseWebViewManager {
 
         @JavascriptInterface
         fun onBlobDownloadData(dataUrl: String, suggestedFileName: String, mimeType: String) {
+            if (!isTrustedOrigin()) return
             saveDataUrlAsync(
                 appContext = appContext,
                 dataUrl = dataUrl,
@@ -812,12 +828,14 @@ class MuseWebViewManager {
 
         @JavascriptInterface
         fun onBlobDownloadFailed(reason: String) {
+            if (!isTrustedOrigin()) return
             mainHandler.post {
                 Toast.makeText(appContext, "Gagal mengunduh file dari Muse", Toast.LENGTH_SHORT).show()
             }
         }
         @JavascriptInterface
         fun onUsageParsed(jsonPayload: String, isManual: Boolean) {
+            if (!isTrustedOrigin()) return
             val parsed = runCatching {
                 val obj = JSONObject(jsonPayload)
                 MuseUsageQuota(
@@ -848,6 +866,7 @@ class MuseWebViewManager {
 
         @JavascriptInterface
         fun onSyncFailed() {
+            if (!isTrustedOrigin()) return
             mainHandler.post {
                 syncFailedCallbacks[accountId]?.invoke()
             }
@@ -855,6 +874,7 @@ class MuseWebViewManager {
 
         @JavascriptInterface
         fun onIdentityDetected(name: String) {
+            if (!isTrustedOrigin()) return
             val clean = name.trim()
             if (clean.isEmpty()) return
             postToWebView { identityCallbacks[accountId]?.invoke(clean) }
@@ -862,6 +882,7 @@ class MuseWebViewManager {
 
         @JavascriptInterface
         fun onSessionStatus(vmState: String?, vmName: String?, expired: Boolean) {
+            if (!isTrustedOrigin()) return
             val cleanState = vmState?.trim()?.takeIf { it.isNotEmpty() }
             val cleanName = vmName?.trim()?.takeIf { it.isNotEmpty() }
             postToWebView { sessionStatusCallbacks[accountId]?.invoke(cleanState, cleanName, expired) }
@@ -869,17 +890,20 @@ class MuseWebViewManager {
 
         @JavascriptInterface
         fun onIncomingMessage(preview: String) {
+            if (!isTrustedOrigin()) return
             val clean = preview.trim()
             postToWebView { incomingMessageCallbacks[accountId]?.invoke(clean) }
         }
 
         @JavascriptInterface
         fun onApprovalsUpdated(count: Int) {
+            if (!isTrustedOrigin()) return
             postToWebView { approvalsCallbacks[accountId]?.invoke(count.coerceAtLeast(0)) }
         }
 
         @JavascriptInterface
         fun onScheduledTasksUpdated(tasksJson: String) {
+            if (!isTrustedOrigin()) return
             val list = runCatching {
                 val arr = org.json.JSONArray(tasksJson)
                 buildList(arr.length()) {
@@ -900,6 +924,27 @@ class MuseWebViewManager {
     companion object {
         private const val MAX_WARM_WEBVIEWS = 6
         private const val PREFS_LAST_URLS = "muse_last_urls"
+
+        private val AUTH_HOSTS = setOf(
+            "accounts.google.com",
+            "www.facebook.com",
+            "facebook.com",
+            "m.facebook.com",
+            "login.microsoftonline.com",
+            "appleid.apple.com"
+        )
+
+        /** Đúng host muse.ai (không substring, tránh muse.ai.evil.com). */
+        fun isExactMuseHost(rawUrl: String?): Boolean {
+            if (rawUrl.isNullOrBlank()) return false
+            val uri = try {
+                Uri.parse(rawUrl)
+            } catch (e: Exception) {
+                return false
+            }
+            return uri.scheme.equals("https", ignoreCase = true) &&
+                uri.host.equals("muse.ai", ignoreCase = true)
+        }
 
         private fun isTransientMuseAuthOrCallbackUrl(url: String): Boolean {
             val lower = url.lowercase()
@@ -922,8 +967,7 @@ class MuseWebViewManager {
                 ?.trim()
             return if (
                 !saved.isNullOrBlank() &&
-                saved.startsWith("https://") &&
-                saved.contains("muse.ai", ignoreCase = true) &&
+                isExactMuseHost(saved) &&
                 !isTransientMuseAuthOrCallbackUrl(saved)
             ) {
                 saved
@@ -933,7 +977,7 @@ class MuseWebViewManager {
         }
         private val USAGE_OBSERVER_JS = """
             (function() {
-              if (!location.hostname || location.hostname.indexOf('muse.ai') === -1) return;
+              if (location.hostname !== 'muse.ai') return;
 
               if (!window.__museVisibilityPatched) {
                 window.__museVisibilityPatched = true;
@@ -1050,85 +1094,6 @@ class MuseWebViewManager {
                 notifyUrl();
               }
 
-              var FALLBACK_SUB_ACTION_ID = '406cd44441421b58cea8309747129141947de9f499';
-
-              function parseSubscriptionObject(sub) {
-                if (!sub || typeof sub !== 'object') return null;
-                var usage = sub.usage || {};
-                var weeklyPct = typeof usage.percentUsed === 'number' ? Math.round(usage.percentUsed) : null;
-                if (weeklyPct === null && typeof sub.usageRowValueLabel === 'string') {
-                  var wm = sub.usageRowValueLabel.match(/(\d{1,3})\s*%/);
-                  if (wm) weeklyPct = parseInt(wm[1], 10);
-                }
-
-                var resetText = '';
-                if (typeof sub.statusSubtitle === 'string' && sub.statusSubtitle.trim()) {
-                  resetText = sub.statusSubtitle
-                    .replace(/^weekly\s+limit\s+resets?(?:\s+on)?\s+/i, '')
-                    .replace(/^resets?(?:\s+on)?\s+/i, '')
-                    .trim();
-                } else if (typeof usage.resetsAt === 'number' && usage.resetsAt > 0) {
-                  try {
-                    var d = new Date(usage.resetsAt * 1000);
-                    resetText = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-                  } catch (e) {}
-                }
-
-                var planName = '';
-                if (typeof sub.usageRowLabel === 'string' && sub.usageRowLabel.trim()) {
-                  planName = sub.usageRowLabel.trim();
-                } else if (sub.tier && typeof sub.tier.name === 'string') {
-                  planName = sub.tier.name.trim();
-                }
-
-                var addPct = null;
-                var addLeft = '';
-                if (typeof sub.topupRowValueLabel === 'string' && sub.topupRowValueLabel.trim()) {
-                  var am = sub.topupRowValueLabel.match(/(\d{1,3})\s*%\s*used(?:\s*\(([^)]+)\))?/i);
-                  if (am) {
-                    addPct = parseInt(am[1], 10);
-                    if (am[2]) addLeft = am[2].trim();
-                  } else {
-                    addLeft = sub.topupRowValueLabel.trim();
-                  }
-                }
-                if (addPct === null && typeof sub.topupTotal === 'number' && sub.topupTotal > 0 && typeof sub.topupBalance === 'number') {
-                  addPct = Math.max(0, Math.min(100, Math.round((1 - (sub.topupBalance / sub.topupTotal)) * 100)));
-                }
-                var addPermanent = !!(
-                  (typeof sub.topupTotal === 'number' && sub.topupTotal > 0) ||
-                  (typeof sub.topupBalance === 'number' && sub.topupBalance > 0) ||
-                  (typeof sub.topupRowLabel === 'string' && sub.topupRowLabel.trim())
-                );
-
-                if (weeklyPct === null && addPct === null) return null;
-                return {
-                  planName: planName,
-                  weeklyUsedPercent: weeklyPct,
-                  weeklyResetText: resetText,
-                  additionalUsedPercent: addPct,
-                  additionalLeftText: addLeft,
-                  additionalPermanent: addPermanent
-                };
-              }
-
-              function parseRscText(text) {
-                if (!text || text.indexOf('"subscription"') === -1) return null;
-                var lines = text.split(/\r?\n/);
-                for (var i = 0; i < lines.length; i++) {
-                  var line = lines[i].trim();
-                  var colonIdx = line.indexOf(':');
-                  var jsonPart = colonIdx > 0 && colonIdx <= 4 ? line.slice(colonIdx + 1) : line;
-                  if (jsonPart.charAt(0) !== '{') continue;
-                  try {
-                    var parsed = JSON.parse(jsonPart);
-                    if (parsed && parsed.subscription) {
-                      return parseSubscriptionObject(parsed.subscription);
-                    }
-                  } catch (e) {}
-                }
-                return null;
-              }
 
               function extractDomUsage() {
                 var body = document.body;
@@ -1214,116 +1179,15 @@ class MuseWebViewManager {
                 return true;
               }
 
-              async function resolveSubscriptionActionId() {
-                if (window.__museSubActionId) return window.__museSubActionId;
-                try {
-                  var scripts = document.querySelectorAll('script[src*="/_next/static/"]');
-                  for (var i = 0; i < scripts.length; i++) {
-                    var src = scripts[i].src;
-                    if (!src) continue;
-                    try {
-                      var res = await window.__museRawFetch(src, { cache: 'force-cache' });
-                      var txt = await res.text();
-                      var m = txt.match(/["']([0-9a-f]{40,42})["'][^;\n]{0,120}"fetchSubscriptionAction"/);
-                      if (m && m[1]) {
-                        window.__museSubActionId = m[1];
-                        return m[1];
-                      }
-                    } catch (e) {}
-                  }
-                } catch (e) {}
-                return FALLBACK_SUB_ACTION_ID;
-              }
-
-              async function fetchQuotaDirect(isManual) {
-                if (window.__museQuotaFetching) return false;
-                window.__museQuotaFetching = true;
-                try {
-                  var actionId = await resolveSubscriptionActionId();
-                  var endpoints = [location.pathname || '/', '/'];
-                  for (var ei = 0; ei < endpoints.length; ei++) {
-                    var res = await window.__museRawFetch(endpoints[ei], {
-                      method: 'POST',
-                      credentials: 'include',
-                      headers: {
-                        'Accept': 'text/x-component',
-                        'Content-Type': 'text/plain;charset=UTF-8',
-                        'Next-Action': actionId
-                      },
-                      body: JSON.stringify([{ includeAgreement: false }])
-                    });
-                    if (res && res.ok) {
-                      var txt = await res.text();
-                      var parsed = parseRscText(txt);
-                      if (parsed) {
-                        return emitQuota(parsed, isManual);
-                      }
-                    }
-                  }
-                } catch (e) {
-                } finally {
-                  window.__museQuotaFetching = false;
-                }
-                return false;
-              }
-
-              window.__museSyncUsageNow = async function(isManual) {
-                var ok = await fetchQuotaDirect(isManual);
-                if (!ok) {
-                  var domParsed = extractDomUsage();
-                  ok = emitQuota(domParsed, isManual);
-                }
+              // Chỉ đọc quota từ DOM khi người dùng bấm sync; không hook fetch,
+              // không gọi API nội bộ của Muse.
+              window.__museSyncUsageNow = function(isManual) {
+                var ok = emitQuota(extractDomUsage(), isManual);
                 if (!ok && isManual && window.MuseContainerBridge && window.MuseContainerBridge.onSyncFailed) {
                   window.MuseContainerBridge.onSyncFailed();
                 }
                 return ok;
               };
-
-              if (!window.__museRawFetch) {
-                window.__museRawFetch = window.fetch.bind(window);
-                window.fetch = async function() {
-                  var args = arguments;
-                  var url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
-                  var res = await window.__museRawFetch.apply(window, args);
-                  try {
-                    if (url && url.indexOf('/api/session') !== -1) {
-                      var sClone = res.clone();
-                      sClone.json().then(function(sData) {
-                        if (window.MuseContainerBridge && window.MuseContainerBridge.onSessionStatus) {
-                          window.MuseContainerBridge.onSessionStatus(
-                            sData && (sData.vm_state || sData.status) ? String(sData.vm_state || sData.status) : '',
-                            sData && sData.vm_name ? String(sData.vm_name) : '',
-                            res.status === 401
-                          );
-                        }
-                      }).catch(function() {
-                        if (res.status === 401 && window.MuseContainerBridge && window.MuseContainerBridge.onSessionStatus) {
-                          window.MuseContainerBridge.onSessionStatus('', '', true);
-                        }
-                      });
-                    } else if (res.status === 401 && url && url.indexOf('muse.ai') !== -1) {
-                      if (window.MuseContainerBridge && window.MuseContainerBridge.onSessionStatus) {
-                        window.MuseContainerBridge.onSessionStatus('', '', true);
-                      }
-                    }
-                    if (url && (url === '/' || url.indexOf('muse.ai/') !== -1) && url.indexOf('/api/falco') === -1) {
-                      var clone = res.clone();
-                      clone.text().then(function(txt) {
-                        var subParsed = parseRscText(txt);
-                        if (subParsed) {
-                          emitQuota(subParsed, false);
-                        } else if (/\/api\/hatch\/.*(chat|message|run|agent|stream)/i.test(url)) {
-                          if (window.__musePostChatTimer) clearTimeout(window.__musePostChatTimer);
-                          window.__musePostChatTimer = setTimeout(function() {
-                            window.__museSyncUsageNow(false);
-                          }, 2200);
-                        }
-                      }).catch(function() {});
-                    }
-                  } catch (e) {}
-                  return res;
-                };
-              }
 
               if (!window.__museUsageObserverInstalled) {
                 window.__museUsageObserverInstalled = true;
@@ -1461,7 +1325,7 @@ class MuseWebViewManager {
                   try {
                     if (window.__museSessionProbed) return;
                     window.__museSessionProbed = true;
-                    window.__museRawFetch('/api/session', { credentials: 'include' }).then(function(r) {
+                    fetch('/api/session', { credentials: 'include' }).then(function(r) {
                       if (!r.ok) {
                         if (r.status === 401 && window.MuseContainerBridge && window.MuseContainerBridge.onSessionStatus) {
                           window.MuseContainerBridge.onSessionStatus('', '', true);

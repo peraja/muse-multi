@@ -1,3 +1,15 @@
+# Muse Multi Local (fork của Phúc)
+
+Bản fork từ [peraja/muse-multi](https://github.com/peraja/muse-multi) v1.4.7 (MIT, xem `LICENSE`), cắt gọn cho nhu cầu Council:
+
+- **Group Room chạy local trên máy**: phòng, lịch sử và log phiên nằm trong bộ nhớ app, **không qua server nào** (đã bỏ Cloudflare Space, token phòng, polling, ghi âm/transcribe).
+- **Chế độ tiết kiệm token mặc định**: chỉ gọi 1 ghế, chọn nhiều ghế phải xác nhận "phiên này = N lượt", không relay tự động giữa các ghế, prompt vỏ gọn không kèm lịch sử phòng, trần trả lời Nhanh 200 / Chuẩn 400 / Sâu 800 từ, khóa tool trừ khi bật cho lượt gửi, vòng phản biện chỉ gửi tóm tắt Boss ≤800 ký tự, tối đa 2 ghế chạy song song.
+- **Đã cắt**: tự cập nhật trong app, quyền micro/cài APK, hook `window.fetch` sync quota và gọi API nội bộ Muse (quota chỉ đọc từ DOM khi bấm sync).
+- **Cứng hoá**: `allowBackup=false`, JS bridge chỉ nhận lệnh ở đúng host `muse.ai`, link ngoài mở trình duyệt ngoài, WebView không hỗ trợ Multi-Profile thì chặn tài khoản thứ hai.
+- **Build**: GitHub Actions (`.github/workflows/build.yml`) build APK debug ký sẵn để cài thử; app không tự tải/cài bản mới.
+
+---
+
 <div align="center">
   <img src="app/src/main/res/drawable-nodpi/ic_muse_mascots.png" width="190" alt="Muse Multi Mascots" />
 

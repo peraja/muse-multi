@@ -1,20 +1,7 @@
 package com.museai.container.ui
 
-import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.pm.PackageManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
-import android.util.Log
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
-import java.io.ByteArrayOutputStream
-import java.util.concurrent.atomic.AtomicBoolean
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -27,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,41 +34,30 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,17 +83,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import com.museai.container.GroupRoom
 import com.museai.container.PendingGroupAttachment
 import com.museai.container.RoomMember
-import com.museai.container.SpaceConfig
-import com.museai.container.SpaceMessage
+import com.museai.container.GroupMessage
+import com.museai.container.GroupOutputMode
 import com.museai.container.formatAttachmentSize
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -135,18 +106,10 @@ internal fun GroupRoomPage(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var localError by remember { mutableStateOf<String?>(null) }
+    var showMultiConfirm by remember { mutableStateOf(false) }
     var draftFieldValue by remember { mutableStateOf(TextFieldValue(room.draft)) }
     val listState = rememberLazyListState()
     val composerFocusRequester = remember { FocusRequester() }
-
-    val coroutineScope = rememberCoroutineScope()
-    var isRecordingVoice by remember { mutableStateOf(false) }
-    var recordingSeconds by remember { mutableStateOf(0) }
-    val recordingActiveFlag = remember { AtomicBoolean(false) }
-    var activeAudioRecord by remember { mutableStateOf<AudioRecord?>(null) }
-    var activeCaptureJob by remember { mutableStateOf<Job?>(null) }
-    var activePcmBuffer by remember { mutableStateOf<ByteArrayOutputStream?>(null) }
-    var activeSampleRate by remember { mutableStateOf(16_000) }
 
     val attachFilesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -158,175 +121,6 @@ internal fun GroupRoomPage(
             } else {
                 localError = null
             }
-        }
-    }
-
-    fun cancelVoiceCapture() {
-        recordingActiveFlag.set(false)
-        isRecordingVoice = false
-        recordingSeconds = 0
-        val job = activeCaptureJob
-        activeCaptureJob = null
-        job?.cancel()
-        val rec = activeAudioRecord
-        activeAudioRecord = null
-        if (rec != null) {
-            runCatching { rec.stop() }
-            runCatching { rec.release() }
-        }
-        activePcmBuffer = null
-    }
-
-    fun stopAndTranscribeVoice() {
-        if (!isRecordingVoice && activeAudioRecord == null) return
-        recordingActiveFlag.set(false)
-        isRecordingVoice = false
-        recordingSeconds = 0
-        val job = activeCaptureJob
-        val rec = activeAudioRecord
-        val pcmOut = activePcmBuffer
-        val sampleRate = activeSampleRate
-        activeCaptureJob = null
-        activeAudioRecord = null
-        activePcmBuffer = null
-
-        coroutineScope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { rec?.stop() }
-                runCatching { job?.join() }
-                runCatching { rec?.release() }
-            }
-            val pcmBytes = pcmOut?.toByteArray() ?: ByteArray(0)
-            if (pcmBytes.size < sampleRate) {
-                localError = "Rekaman terlalu pendek. Bicara minimal 1 detik lalu tekan Stop."
-                return@launch
-            }
-            val wavBytes = withContext(Dispatchers.Default) {
-                wrapPcmAsWav(pcmBytes, sampleRate)
-            }
-            localError = null
-            room.transcribeRecordedAudio(wavBytes) { errMsg ->
-                if (errMsg != null) {
-                    localError = errMsg
-                } else {
-                    localError = null
-                    runCatching { composerFocusRequester.requestFocus() }
-                }
-            }
-        }
-    }
-
-    fun startVoiceCapture() {
-        localError = null
-        cancelVoiceCapture()
-        val configs = listOf(
-            MediaRecorder.AudioSource.MIC to 16_000,
-            MediaRecorder.AudioSource.VOICE_RECOGNITION to 16_000,
-            MediaRecorder.AudioSource.DEFAULT to 16_000,
-            MediaRecorder.AudioSource.MIC to 44_100
-        )
-        var initialized: Pair<AudioRecord, Int>? = null
-        var lastErr: Throwable? = null
-        for ((source, rate) in configs) {
-            val minBuf = AudioRecord.getMinBufferSize(
-                rate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            )
-            if (minBuf <= 0) continue
-            val bufSize = (minBuf * 2).coerceAtLeast(rate / 2)
-            val attempt = runCatching {
-                @Suppress("MissingPermission")
-                val rec = AudioRecord(
-                    source,
-                    rate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    bufSize
-                )
-                if (rec.state != AudioRecord.STATE_INITIALIZED) {
-                    rec.release()
-                    error("AudioRecord state=${rec.state}")
-                }
-                rec.startRecording()
-                if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                    rec.release()
-                    error("recordingState=${rec.recordingState}")
-                }
-                rec to rate
-            }
-            if (attempt.isSuccess) {
-                initialized = attempt.getOrNull()
-                break
-            } else {
-                lastErr = attempt.exceptionOrNull()
-            }
-        }
-        val (rec, rate) = initialized ?: run {
-            Log.e("GroupRoomVoice", "Failed to open microphone", lastErr)
-            val detail = lastErr?.localizedMessage?.take(60)
-            localError = if (!detail.isNullOrBlank()) {
-                "Tidak dapat membuka mikrofon ($detail)."
-            } else {
-                "Tidak dapat membuka mikrofon perangkat. Pastikan izin mikrofon aktif di Pengaturan."
-            }
-            return
-        }
-
-        val pcmOut = ByteArrayOutputStream(rate * 2 * 10)
-        activeAudioRecord = rec
-        activePcmBuffer = pcmOut
-        activeSampleRate = rate
-        recordingSeconds = 0
-        recordingActiveFlag.set(true)
-        isRecordingVoice = true
-
-        val maxPcmBytes = 2_100_000 // ~65s at 16kHz mono 16-bit
-        activeCaptureJob = coroutineScope.launch(Dispatchers.IO) {
-            val chunk = ByteArray(4096)
-            while (recordingActiveFlag.get()) {
-                val read = runCatching { rec.read(chunk, 0, chunk.size) }.getOrDefault(-1)
-                if (read > 0) {
-                    pcmOut.write(chunk, 0, read)
-                    if (pcmOut.size() >= maxPcmBytes) {
-                        recordingActiveFlag.set(false)
-                        break
-                    }
-                } else if (read < 0) {
-                    break
-                }
-            }
-        }
-    }
-
-    val audioPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            coroutineScope.launch {
-                delay(280L)
-                startVoiceCapture()
-            }
-        } else {
-            localError = "Izin mikrofon diperlukan untuk merekam suara."
-        }
-    }
-
-    LaunchedEffect(isRecordingVoice) {
-        if (!isRecordingVoice) return@LaunchedEffect
-        while (isRecordingVoice) {
-            delay(1000L)
-            recordingSeconds += 1
-            if (recordingSeconds >= 55 || !recordingActiveFlag.get()) {
-                stopAndTranscribeVoice()
-                break
-            }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            cancelVoiceCapture()
         }
     }
 
@@ -353,15 +147,6 @@ internal fun GroupRoomPage(
         }
     }
     val selectedMembers = room.resolvedSelectedMembers()
-
-    DisposableEffect(room.config.normalizedBaseUrl, room.config.normalizedRoom, room.config.token) {
-        if (room.config.isConfigured) {
-            room.startPolling()
-        }
-        onDispose {
-            room.stopPolling()
-        }
-    }
 
     LaunchedEffect(room.messages.size) {
         if (room.messages.isNotEmpty()) {
@@ -390,53 +175,20 @@ internal fun GroupRoomPage(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "Muse Space",
+                    text = "Group Room local",
                     style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp),
                     color = MuseColors.TextPrimary
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = if (room.config.isConfigured && room.isConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
-                        contentDescription = null,
-                        tint = if (room.config.isConfigured && room.isConnected) MuseColors.StatusLive else MuseColors.TextMuted,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = when {
-                            !room.config.isConfigured -> "Cloudflare Space belum diatur"
-                            room.isConnected -> "Room #${room.config.normalizedRoom} • Live"
-                            else -> "Room #${room.config.normalizedRoom} • Menghubungkan..."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (room.isConnected) MuseColors.StatusLiveText else MuseColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = "Trên máy này, không server • tiết kiệm token • đã gọi ${room.totalLoggedTurns} lượt",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                    color = MuseColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (room.config.isConfigured) {
-                    Surface(
-                        onClick = { room.refreshNow() },
-                        shape = CircleShape,
-                        color = MuseColors.SurfaceWhite,
-                        border = BorderStroke(1.dp, MuseColors.BorderSubtle)
-                    ) {
-                        Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Muat ulang Space",
-                                tint = MuseColors.TextPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-
                 if (room.messages.isNotEmpty()) {
                     Surface(
                         onClick = { room.clearHistory() },
@@ -447,7 +199,7 @@ internal fun GroupRoomPage(
                         Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteSweep,
-                                contentDescription = "Bersihkan pesan room",
+                                contentDescription = "Xoá lịch sử phòng",
                                 tint = MuseColors.StatusDanger,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -457,78 +209,7 @@ internal fun GroupRoomPage(
             }
         }
 
-        // Main content: Setup card OR Live Space messages
-        if (!room.config.isConfigured) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 8.dp)
-            ) {
-                EditorialCard(
-                    shape = RoundedCornerShape(24.dp),
-                    containerColor = MuseColors.SurfaceWhite,
-                    borderColor = MuseColors.BorderSubtle,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Hubungkan Cloudflare Space",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MuseColors.TextPrimary
-                        )
-                        Text(
-                            text = "Semua akun Muse bisa saling baca dan balas di 1 ruang grup bersama melalui Cloudflare Worker gratis (tanpa membebani RAM HP).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MuseColors.TextSecondary
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MuseColors.SurfaceSoft,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "Langkah cepat:",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MuseColors.TextPrimary
-                                )
-                                Text(
-                                    text = "1. Deploy folder cloudflare-space/ ke Cloudflare Workers (gratis).\n2. Masukkan URL Worker di pengaturan di bawah.\n3. Tekan tombol Undang untuk menyalin instruksi ke tiap akun Muse.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MuseColors.TextSecondary
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = { room.refreshNow() },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MuseColors.Accent,
-                                contentColor = Color.White
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Text("Hubungkan Ulang Space", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-            }
-        } else {
+        // Tin nhắn local
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -537,23 +218,8 @@ internal fun GroupRoomPage(
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (room.isLoadingMessages && room.messages.isEmpty()) {
-                    item(key = "loading_space") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(28.dp),
-                                strokeWidth = 2.5.dp,
-                                color = MuseColors.Accent
-                            )
-                        }
-                    }
-                } else if (room.messages.isEmpty()) {
-                    item(key = "empty_space") {
+                if (room.messages.isEmpty()) {
+                    item(key = "empty_local") {
                         EditorialCard(
                             shape = RoundedCornerShape(22.dp),
                             containerColor = MuseColors.SurfaceWhite,
@@ -565,12 +231,12 @@ internal fun GroupRoomPage(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "Ruang privat #${room.config.normalizedRoom} siap",
+                                    text = "Phòng local sẵn sàng",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MuseColors.TextPrimary
                                 )
                                 Text(
-                                    text = "Ketik @ di bawah untuk memilih satu atau beberapa akun Muse, lalu kirim pesan. Balasan masuk otomatis ke ruang ini.",
+                                    text = "Gõ @ để chọn ghế. Mặc định chỉ gọi 1 ghế cho đỡ tốn token; chọn nhiều ghế sẽ hỏi xác nhận số lượt trước khi gửi.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MuseColors.TextSecondary
                                 )
@@ -608,7 +274,7 @@ internal fun GroupRoomPage(
                                                         showLiveDot = member.hasSavedCookie
                                                     )
                                                     Text(
-                                                        text = if (member.hasSavedCookie) "@${member.mention}" else "${member.account.label} (Login)",
+                                                        text = if (member.hasSavedCookie) "@${member.mention}" else "${member.account.label} (đăng nhập)",
                                                         style = MaterialTheme.typography.labelMedium,
                                                         color = if (member.hasSavedCookie) MuseColors.AccentText else MuseColors.TextSecondary,
                                                         maxLines = 1
@@ -652,7 +318,6 @@ internal fun GroupRoomPage(
                     }
                 }
             }
-        }
 
         // @ Mention Autocomplete Popup (triggers automatically when typing "@")
         if (mentionSuggestions.isNotEmpty()) {
@@ -700,7 +365,7 @@ internal fun GroupRoomPage(
                             if (isSelected) {
                                 Surface(shape = CircleShape, color = MuseColors.AccentSoft) {
                                     Text(
-                                        text = "Dipilih",
+                                        text = "Đã chọn",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MuseColors.AccentText,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -754,7 +419,7 @@ internal fun GroupRoomPage(
                                 verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 Text(
-                                    text = "Membalas ${replyTarget.sender}",
+                                    text = "Trả lời ${replyTarget.sender}",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MuseColors.AccentText,
                                     maxLines = 1,
@@ -779,7 +444,7 @@ internal fun GroupRoomPage(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Batalkan balasan",
+                                        contentDescription = "Huỷ trả lời",
                                         tint = MuseColors.TextMuted,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -799,7 +464,7 @@ internal fun GroupRoomPage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Ke:",
+                            text = "Gửi tới:",
                             style = MaterialTheme.typography.labelMedium,
                             color = MuseColors.TextMuted
                         )
@@ -841,82 +506,12 @@ internal fun GroupRoomPage(
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = "Batal",
+                                text = "Huỷ",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MuseColors.StatusDanger,
                                 modifier = Modifier
                                     .clickable { room.cancelDispatch() }
                                     .padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Live microphone recording OR Whisper transcription status bar
-                if (isRecordingVoice) {
-                    val mm = recordingSeconds / 60
-                    val ss = recordingSeconds % 60
-                    val timerText = String.format(Locale.US, "%d:%02d", mm, ss)
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MuseColors.StatusDanger.copy(alpha = 0.10f),
-                        border = BorderStroke(1.dp, MuseColors.StatusDanger.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(MuseColors.StatusDanger)
-                            )
-                            Text(
-                                text = "Merekam suara  $timerText  •  Ketuk Stop untuk ubah ke teks",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MuseColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "Batal",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MuseColors.StatusDanger,
-                                modifier = Modifier
-                                    .clickable { cancelVoiceCapture() }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                } else if (room.isTranscribingVoice) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MuseColors.AccentSoft,
-                        border = BorderStroke(1.dp, MuseColors.AccentBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = MuseColors.Accent
-                            )
-                            Text(
-                                text = "Mengubah suara menjadi teks...",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MuseColors.AccentText
                             )
                         }
                     }
@@ -949,8 +544,96 @@ internal fun GroupRoomPage(
                     )
                 }
 
-                val canSendNow = (room.hasMessageBodyText() || room.pendingAttachments.isNotEmpty()) &&
-                    !isRecordingVoice && !room.isTranscribingVoice
+
+                // Điều khiển tiết kiệm token: trần từ, khóa tool, vòng phản biện
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(GroupOutputMode.NHANH, GroupOutputMode.CHUAN, GroupOutputMode.SAU).forEach { mode ->
+                        val selected = room.outputMode == mode
+                        Surface(
+                            onClick = { room.outputMode = mode },
+                            shape = CircleShape,
+                            color = if (selected) MuseColors.Accent else MuseColors.SurfaceSoft,
+                            border = BorderStroke(1.dp, if (selected) MuseColors.Accent else MuseColors.BorderSubtle)
+                        ) {
+                            Text(
+                                text = "${mode.label} ${mode.maxWords} từ",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                                color = if (selected) Color.White else MuseColors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { room.allowTools = !room.allowTools },
+                        shape = CircleShape,
+                        color = if (room.allowTools) MuseColors.StatusDanger else MuseColors.SurfaceSoft,
+                        border = BorderStroke(1.dp, MuseColors.BorderSubtle)
+                    ) {
+                        Text(
+                            text = if (room.allowTools) "Tool: BẬT" else "Tool: tắt",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                            color = if (room.allowTools) Color.White else MuseColors.TextPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = { room.useBossSummary = !room.useBossSummary },
+                        shape = CircleShape,
+                        color = if (room.useBossSummary) MuseColors.Accent else MuseColors.SurfaceSoft,
+                        border = BorderStroke(1.dp, MuseColors.BorderSubtle)
+                    ) {
+                        Text(
+                            text = "Phản biện",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                            color = if (room.useBossSummary) Color.White else MuseColors.TextPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+                if (room.useBossSummary) {
+                    OutlinedTextField(
+                        value = room.bossSummary,
+                        onValueChange = { room.bossSummary = it.take(800) },
+                        placeholder = {
+                            Text(
+                                text = "Tóm tắt Boss cho vòng phản biện (tối đa 800 ký tự, thay lịch sử phòng)",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                                color = MuseColors.TextMuted
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MuseColors.Accent,
+                            unfocusedBorderColor = MuseColors.BorderStrong,
+                            focusedContainerColor = MuseColors.SurfaceSoft,
+                            unfocusedContainerColor = MuseColors.SurfaceSoft,
+                            focusedTextColor = MuseColors.TextPrimary,
+                            unfocusedTextColor = MuseColors.TextPrimary,
+                            cursorColor = MuseColors.Accent
+                        ),
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                val lastLog = room.sessionLogs.lastOrNull()
+                if (lastLog != null) {
+                    val last = lastLog
+                    Text(
+                        text = "Phiên gần nhất: ${last.accounts.size} lượt (${last.accounts.joinToString(", ")}) • ${last.modeLabel} • prompt ${last.promptChars} ký tự • trả lời ${last.replyChars} ký tự",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                        color = MuseColors.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                val canSendNow = room.hasMessageBodyText() || room.pendingAttachments.isNotEmpty()
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -965,7 +648,7 @@ internal fun GroupRoomPage(
                             }
                             localError = null
                         },
-                        enabled = room.members.isNotEmpty() && !isRecordingVoice,
+                        enabled = room.members.isNotEmpty(),
                         shape = CircleShape,
                         color = MuseColors.AccentSoft,
                         modifier = Modifier.size(42.dp)
@@ -973,7 +656,7 @@ internal fun GroupRoomPage(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.AlternateEmail,
-                                contentDescription = "Pilih akun Muse (@)",
+                                contentDescription = "Chọn ghế (@)",
                                 tint = MuseColors.Accent,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -983,9 +666,9 @@ internal fun GroupRoomPage(
                     Surface(
                         onClick = {
                             runCatching { attachFilesLauncher.launch(arrayOf("*/*")) }
-                                .onFailure { localError = "Tidak bisa membuka pemilih file." }
+                                .onFailure { localError = "Không mở được trình chọn file." }
                         },
-                        enabled = !room.isSending && !isRecordingVoice,
+                        enabled = !room.isSending,
                         shape = CircleShape,
                         color = if (room.pendingAttachments.isNotEmpty()) MuseColors.Accent else MuseColors.AccentSoft,
                         modifier = Modifier.size(42.dp)
@@ -993,7 +676,7 @@ internal fun GroupRoomPage(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.AttachFile,
-                                contentDescription = "Lampirkan file",
+                                contentDescription = "Đính kèm file",
                                 tint = if (room.pendingAttachments.isNotEmpty()) Color.White else MuseColors.Accent,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -1009,7 +692,7 @@ internal fun GroupRoomPage(
                         },
                         placeholder = {
                             Text(
-                                text = "Ketik @akun atau pesan...",
+                                text = "Gõ @ghế hoặc tin nhắn...",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MuseColors.TextMuted
                             )
@@ -1032,40 +715,21 @@ internal fun GroupRoomPage(
 
                     Surface(
                         onClick = {
-                            when {
-                                isRecordingVoice -> {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    stopAndTranscribeVoice()
-                                }
-                                canSendNow -> {
-                                    if (room.config.isConfigured) {
-                                        localError = room.send(context)
-                                        runCatching { composerFocusRequester.requestFocus() }
-                                    } else {
-                                        room.refreshNow()
-                                    }
-                                }
-                                else -> {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    val hasPerm = ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.RECORD_AUDIO
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                    if (hasPerm) {
-                                        startVoiceCapture()
-                                    } else {
-                                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
-                                }
+                            val result = room.send(context)
+                            if (result == GroupRoom.CONFIRM_MULTI) {
+                                showMultiConfirm = true
+                            } else {
+                                localError = result
+                                runCatching { composerFocusRequester.requestFocus() }
                             }
                         },
-                        enabled = !room.isSending && !room.isTranscribingVoice,
+                        enabled = canSendNow && !room.isSending,
                         shape = CircleShape,
-                        color = if (isRecordingVoice) MuseColors.StatusDanger else MuseColors.Accent,
+                        color = if (canSendNow) MuseColors.Accent else MuseColors.SurfaceMuted,
                         modifier = Modifier.size(44.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            if (room.isSending || room.isTranscribingVoice) {
+                            if (room.isSending) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
@@ -1073,16 +737,8 @@ internal fun GroupRoomPage(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = when {
-                                        isRecordingVoice -> Icons.Rounded.Stop
-                                        canSendNow -> Icons.AutoMirrored.Rounded.Send
-                                        else -> Icons.Rounded.Mic
-                                    },
-                                    contentDescription = when {
-                                        isRecordingVoice -> "Hentikan rekaman dan transkrip"
-                                        canSendNow -> "Kirim pesan ke Space"
-                                        else -> "Rekam suara ke teks"
-                                    },
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = "Gửi",
                                     tint = Color.White,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -1093,64 +749,50 @@ internal fun GroupRoomPage(
             }
         }
     }
+    if (showMultiConfirm) {
+        MultiConfirmDialog(
+            room = room,
+            onDismiss = { showMultiConfirm = false },
+            onConfirm = {
+                showMultiConfirm = false
+                localError = room.send(context, confirmedMulti = true)
+            }
+        )
+    }
 }
+@Composable
+private fun MultiConfirmDialog(
+    room: GroupRoom,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val targets = room.dispatchTargets()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+            title = {
+                Text(
+                    text = "Phiên này = ${targets.size} lượt",
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                )
+            },
+            text = {
+                Text(
+                    text = "Gửi cho ${targets.joinToString(", ") { it.account.label }}. Mỗi ghế tốn một lượt token riêng, tối đa ${room.outputMode.maxWords} từ/ghế. Gửi chứ?",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp)
+                )
+            },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                    Text("Gửi ${targets.size} lượt", style = MaterialTheme.typography.labelLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold))
+                }
+            },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                    Text("Huỷ", style = MaterialTheme.typography.labelLarge.copy(fontSize = 17.sp))
+                }
+            }
+        )
 
-private fun wrapPcmAsWav(pcmData: ByteArray, sampleRate: Int): ByteArray {
-    val channels = 1
-    val bitsPerSample = 16
-    val byteRate = sampleRate * channels * bitsPerSample / 8
-    val blockAlign = channels * bitsPerSample / 8
-    val dataSize = pcmData.size
-    val totalDataLen = 36 + dataSize
-    val header = ByteArray(44)
-    header[0] = 'R'.code.toByte()
-    header[1] = 'I'.code.toByte()
-    header[2] = 'F'.code.toByte()
-    header[3] = 'F'.code.toByte()
-    header[4] = (totalDataLen and 0xff).toByte()
-    header[5] = ((totalDataLen shr 8) and 0xff).toByte()
-    header[6] = ((totalDataLen shr 16) and 0xff).toByte()
-    header[7] = ((totalDataLen shr 24) and 0xff).toByte()
-    header[8] = 'W'.code.toByte()
-    header[9] = 'A'.code.toByte()
-    header[10] = 'V'.code.toByte()
-    header[11] = 'E'.code.toByte()
-    header[12] = 'f'.code.toByte()
-    header[13] = 'm'.code.toByte()
-    header[14] = 't'.code.toByte()
-    header[15] = ' '.code.toByte()
-    header[16] = 16
-    header[17] = 0
-    header[18] = 0
-    header[19] = 0
-    header[20] = 1 // PCM
-    header[21] = 0
-    header[22] = channels.toByte()
-    header[23] = 0
-    header[24] = (sampleRate and 0xff).toByte()
-    header[25] = ((sampleRate shr 8) and 0xff).toByte()
-    header[26] = ((sampleRate shr 16) and 0xff).toByte()
-    header[27] = ((sampleRate shr 24) and 0xff).toByte()
-    header[28] = (byteRate and 0xff).toByte()
-    header[29] = ((byteRate shr 8) and 0xff).toByte()
-    header[30] = ((byteRate shr 16) and 0xff).toByte()
-    header[31] = ((byteRate shr 24) and 0xff).toByte()
-    header[32] = blockAlign.toByte()
-    header[33] = 0
-    header[34] = bitsPerSample.toByte()
-    header[35] = 0
-    header[36] = 'd'.code.toByte()
-    header[37] = 'a'.code.toByte()
-    header[38] = 't'.code.toByte()
-    header[39] = 'a'.code.toByte()
-    header[40] = (dataSize and 0xff).toByte()
-    header[41] = ((dataSize shr 8) and 0xff).toByte()
-    header[42] = ((dataSize shr 16) and 0xff).toByte()
-    header[43] = ((dataSize shr 24) and 0xff).toByte()
-    val out = ByteArray(44 + dataSize)
-    System.arraycopy(header, 0, out, 0, 44)
-    System.arraycopy(pcmData, 0, out, 44, dataSize)
-    return out
 }
 
 @Composable
@@ -1192,7 +834,7 @@ private fun PendingAttachmentChip(
                 Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Hapus lampiran",
+                        contentDescription = "Xóa tệp đính kèm",
                         tint = MuseColors.TextMuted,
                         modifier = Modifier.size(14.dp)
                     )
@@ -1204,12 +846,12 @@ private fun PendingAttachmentChip(
 
 @Composable
 private fun SwipeableReplyMessageItem(
-    message: SpaceMessage,
+    message: GroupMessage,
     members: List<RoomMember>,
-    onSwipeReply: (SpaceMessage) -> Unit,
-    onSwipeTagOnly: (SpaceMessage) -> Unit,
-    onDeleteMessage: (SpaceMessage) -> Unit,
-    onResendMessage: (SpaceMessage) -> Unit
+    onSwipeReply: (GroupMessage) -> Unit,
+    onSwipeTagOnly: (GroupMessage) -> Unit,
+    onDeleteMessage: (GroupMessage) -> Unit,
+    onResendMessage: (GroupMessage) -> Unit
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -1272,7 +914,7 @@ private fun SwipeableReplyMessageItem(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.AlternateEmail,
-                        contentDescription = "Tag nama akun",
+                        contentDescription = "Gắn thẻ tên tài khoản",
                         tint = if (rightProgress >= 1f) Color.White else MuseColors.Accent,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1294,7 +936,7 @@ private fun SwipeableReplyMessageItem(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Reply,
-                        contentDescription = "Balas pesan ini",
+                        contentDescription = "Trả lời tin nhắn này",
                         tint = if (leftProgress >= 1f) Color.White else MuseColors.Accent,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1307,7 +949,7 @@ private fun SwipeableReplyMessageItem(
                 .fillMaxWidth()
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
         ) {
-            SpaceMessageBubble(
+            GroupMessageBubble(
                 message = message,
                 members = members,
                 onReplyClick = { onSwipeReply(message) },
@@ -1319,8 +961,8 @@ private fun SwipeableReplyMessageItem(
 }
 
 @Composable
-private fun SpaceMessageBubble(
-    message: SpaceMessage,
+private fun GroupMessageBubble(
+    message: GroupMessage,
     members: List<RoomMember>,
     onReplyClick: () -> Unit,
     onDeleteClick: () -> Unit,
@@ -1385,7 +1027,7 @@ private fun SpaceMessageBubble(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Aksi pesan",
+                                    contentDescription = "Tùy chọn tin nhắn",
                                     tint = Color.White.copy(alpha = 0.88f),
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1484,7 +1126,7 @@ private fun SpaceMessageBubble(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Aksi pesan",
+                                    contentDescription = "Tùy chọn tin nhắn",
                                     tint = MuseColors.TextSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1536,7 +1178,7 @@ private fun MessageActionDropdown(
         containerColor = MuseColors.SurfaceWhite
     ) {
         DropdownMenuItem(
-            text = { Text("Balas", color = MuseColors.TextPrimary) },
+            text = { Text("Trả lời", color = MuseColors.TextPrimary) },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Reply,
@@ -1549,7 +1191,7 @@ private fun MessageActionDropdown(
         )
         if (onResend != null) {
             DropdownMenuItem(
-                text = { Text("Kirim ulang ke Muse", color = MuseColors.TextPrimary) },
+                text = { Text("Gửi lại cho Muse", color = MuseColors.TextPrimary) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Replay,
@@ -1562,7 +1204,7 @@ private fun MessageActionDropdown(
             )
         }
         DropdownMenuItem(
-            text = { Text("Hapus", color = MuseColors.StatusDanger) },
+            text = { Text("Xóa", color = MuseColors.StatusDanger) },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
@@ -1577,284 +1219,6 @@ private fun MessageActionDropdown(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SpaceConfigSheet(
-    currentConfig: SpaceConfig,
-    isTesting: Boolean,
-    statusMessage: String?,
-    onDismiss: () -> Unit,
-    onSaveAndTest: (SpaceConfig) -> Unit,
-    onCreateNewPrivateRoom: () -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var url by remember(currentConfig) { mutableStateOf(currentConfig.baseUrl) }
-    var roomName by remember(currentConfig) { mutableStateOf(currentConfig.roomName) }
-    var token by remember(currentConfig) { mutableStateOf(currentConfig.token) }
-    var displayName by remember(currentConfig) { mutableStateOf(currentConfig.displayName) }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MuseColors.SurfaceWhite,
-        contentColor = MuseColors.TextPrimary,
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Pengaturan Cloudflare Space",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = MuseColors.TextPrimary
-                )
-                Text(
-                    text = "Tiap perangkat otomatis mendapat ruang privat sendiri. Ubah hanya jika ingin gabung room lain atau pakai server pribadi.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MuseColors.TextSecondary
-                )
-            }
-
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                singleLine = true,
-                label = { Text("URL Cloudflare Worker") },
-                placeholder = { Text("https://muse-space.nama.workers.dev", color = MuseColors.TextMuted) },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = roomName,
-                    onValueChange = { if (it.length <= 32) roomName = it },
-                    singleLine = true,
-                    label = { Text("Room") },
-                    placeholder = { Text("main") },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = displayName,
-                    onValueChange = { if (it.length <= 24) displayName = it },
-                    singleLine = true,
-                    label = { Text("Nama Anda") },
-                    placeholder = { Text("Anda") },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            OutlinedTextField(
-                value = token,
-                onValueChange = { token = it },
-                singleLine = true,
-                label = { Text("Token Rahasia (opsional)") },
-                placeholder = { Text("Sesuai SPACE_TOKEN di Worker", color = MuseColors.TextMuted) },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (!statusMessage.isNullOrBlank()) {
-                Text(
-                    text = statusMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MuseColors.TextSecondary
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    onClick = { if (!isTesting) onCreateNewPrivateRoom() },
-                    shape = CircleShape,
-                    color = MuseColors.SurfaceSoft,
-                    border = BorderStroke(1.dp, MuseColors.BorderSubtle),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Room Baru",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MuseColors.TextPrimary
-                        )
-                    }
-                }
-                Button(
-                    onClick = {
-                        onSaveAndTest(
-                            SpaceConfig(
-                                baseUrl = url,
-                                roomName = roomName,
-                                token = token,
-                                displayName = displayName
-                            )
-                        )
-                    },
-                    enabled = !isTesting && url.trim().startsWith("https://"),
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MuseColors.Accent,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text(
-                        text = if (isTesting) "Menguji Koneksi..." else "Simpan & Uji",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SpaceAgentGuideSheet(
-    room: GroupRoom,
-    onDismiss: () -> Unit,
-    onCopyPrompt: (RoomMember) -> Unit,
-    onCopyAndOpen: (RoomMember) -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MuseColors.SurfaceWhite,
-        contentColor = MuseColors.TextPrimary,
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Undang Akun Muse ke Space",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = MuseColors.TextPrimary
-                )
-                Text(
-                    text = "Salin instruksi lalu tempel sekali ke chat akun muse.ai agar agent mulai membaca & membalas di #${room.config.normalizedRoom}.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MuseColors.TextSecondary
-                )
-            }
-
-            if (room.members.isEmpty()) {
-                Text(
-                    text = "Belum ada akun Muse. Tambahkan akun dari tab Akun terlebih dahulu.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MuseColors.TextSecondary
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(room.members, key = { it.account.id }) { member ->
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MuseColors.SurfaceSoft,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                AccountAvatar(account = member.account, size = 36.dp)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = member.account.label,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = MuseColors.TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "@${member.mention}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MuseColors.TextSecondary
-                                    )
-                                }
-                                Surface(
-                                    onClick = { onCopyPrompt(member) },
-                                    shape = CircleShape,
-                                    color = MuseColors.SurfaceWhite,
-                                    border = BorderStroke(1.dp, MuseColors.BorderSubtle)
-                                ) {
-                                    Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = "Salin instruksi ${member.account.label}",
-                                            tint = MuseColors.TextPrimary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    onClick = { onCopyAndOpen(member) },
-                                    shape = CircleShape,
-                                    color = MuseColors.Accent
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            text = "Buka",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = Color.White
-                                        )
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun SelectedRecipientChip(
     member: RoomMember,
@@ -1881,7 +1245,7 @@ private fun SelectedRecipientChip(
             )
             Icon(
                 imageVector = Icons.Rounded.Close,
-                contentDescription = "Hapus ${member.account.label}",
+                contentDescription = "Xóa ${member.account.label}",
                 tint = MuseColors.AccentText,
                 modifier = Modifier.size(13.dp)
             )

@@ -62,7 +62,7 @@ fun MonitorPage(
     ) {
         item(key = "monitor_header", contentType = "header") {
             LightPageHeader(
-                title = "Monitor",
+                title = "Giám sát",
                 onRefresh = onRefreshTelemetry,
                 onAddClick = onAddAccountClick
             )
@@ -88,7 +88,7 @@ fun MonitorPage(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Performa & Koneksi",
+                                text = "Hiệu năng & kết nối",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MuseColors.TextSecondary
                             )
@@ -106,13 +106,13 @@ fun MonitorPage(
                             val primaryMetric = when {
                                 telemetry.isProbing -> "..."
                                 telemetry.museOnline == true -> "${telemetry.museLatencyMs ?: 0}"
-                                telemetry.museOnline == false -> "Off"
+                                telemetry.museOnline == false -> "Tắt"
                                 else -> "${telemetry.appHeapUsedMb}"
                             }
                             val primaryUnit = when {
-                                telemetry.isProbing -> "uji koneksi"
+                                telemetry.isProbing -> "đang kiểm tra kết nối"
                                 telemetry.museOnline == true -> "ms muse.ai"
-                                telemetry.museOnline == false -> "muse.ai offline"
+                                telemetry.museOnline == false -> "muse.ai ngoại tuyến"
                                 else -> "MB heap"
                             }
                             Text(
@@ -140,7 +140,7 @@ fun MonitorPage(
 
                             DotMetricColumn(
                                 icon = Icons.Rounded.Memory,
-                                value = "${telemetry.deviceRamPercent}% RAM HP",
+                                value = "${telemetry.deviceRamPercent}% RAM điện thoại",
                                 filledDots = ramDots,
                                 modifier = Modifier.weight(1f)
                             )
@@ -152,7 +152,7 @@ fun MonitorPage(
                             )
                             DotMetricColumn(
                                 icon = Icons.Rounded.Language,
-                                value = "${telemetry.appHeapUsedMb} MB App",
+                                value = "${telemetry.appHeapUsedMb} MB ứng dụng",
                                 filledDots = heapDots,
                                 onClick = onRefreshTelemetry,
                                 modifier = Modifier.weight(1f)
@@ -183,7 +183,7 @@ fun MonitorPage(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Status, Sesi & Kuota",
+                                text = "Trạng thái, phiên & hạn mức",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MuseColors.TextPrimary
                             )
@@ -194,7 +194,7 @@ fun MonitorPage(
                                     color = MuseColors.StatusDangerBg
                                 ) {
                                     Text(
-                                        text = "Bebaskan RAM",
+                                        text = "Giải phóng RAM",
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = MuseColors.StatusDangerText,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -208,19 +208,19 @@ fun MonitorPage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             CompactStatTile(
-                                label = "Tab RAM",
+                                label = "Thẻ RAM",
                                 value = "${warmAccountIds.size}/${accounts.size}",
                                 valueColor = if (warmAccountIds.isNotEmpty()) MuseColors.StatusLiveText else MuseColors.TextPrimary,
                                 modifier = Modifier.weight(1f)
                             )
                             CompactStatTile(
-                                label = "Cookie Login",
+                                label = "Cookie đăng nhập",
                                 value = "${cookieAccountIds.size}/${accounts.size}",
                                 valueColor = if (cookieAccountIds.isNotEmpty()) MuseColors.StatusInfoText else MuseColors.TextPrimary,
                                 modifier = Modifier.weight(1f)
                             )
                             CompactStatTile(
-                                label = "Kuota Sync",
+                                label = "Đồng bộ hạn mức",
                                 value = "$syncedCount/${accounts.size}",
                                 valueColor = if (syncedCount > 0) MuseColors.AccentText else MuseColors.TextPrimary,
                                 modifier = Modifier.weight(1f)
@@ -229,7 +229,7 @@ fun MonitorPage(
 
                         if (accounts.isEmpty()) {
                             Text(
-                                text = "Belum ada akun Muse. Tambahkan akun untuk mulai memantau sesi, RAM, dan kuota.",
+                                text = "Chưa có tài khoản Muse. Thêm tài khoản để theo dõi phiên, RAM và hạn mức.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MuseColors.TextSecondary
                             )
@@ -296,10 +296,10 @@ fun MonitorPage(
                                                     }
                                                 }
                                                 val stateText = buildString {
-                                                    append(if (isWarm) "RAM Aktif" else "Standby")
-                                                    if (hasCookie) append(" • Login")
+                                                    append(if (isWarm) "RAM hoạt động" else "Chờ")
+                                                    if (hasCookie) append(" • Đã đăng nhập")
                                                     if (!account.vmState.isNullOrBlank()) append(" • VM ${account.vmState}")
-                                                    if (account.sessionExpired) append(" • Kedaluwarsa")
+                                                    if (account.sessionExpired) append(" • Hết hạn")
                                                 }
                                                 Text(
                                                     text = stateText,
@@ -318,7 +318,7 @@ fun MonitorPage(
                                                 color = if (isWarm) MuseColors.AccentSoft else MuseColors.SurfaceWhite
                                             ) {
                                                 Text(
-                                                    text = if (isWarm) "Sync" else "Buka",
+                                                    text = if (isWarm) "Đồng bộ" else "Mở",
                                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                                     color = if (isWarm) MuseColors.AccentText else MuseColors.TextPrimary,
                                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -331,7 +331,7 @@ fun MonitorPage(
                                                     color = MuseColors.StatusDangerBg
                                                 ) {
                                                     Text(
-                                                        text = "Tutup",
+                                                        text = "Đóng",
                                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                                         color = MuseColors.StatusDangerText,
                                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -344,7 +344,7 @@ fun MonitorPage(
                                                     color = MuseColors.SurfaceWhite
                                                 ) {
                                                     Text(
-                                                        text = "Reset",
+                                                        text = "Đặt lại",
                                                         style = MaterialTheme.typography.labelMedium,
                                                         color = MuseColors.TextSecondary,
                                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -368,12 +368,12 @@ fun MonitorPage(
                                                     horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
                                                     Text(
-                                                        text = "Weekly" + if (quota.weeklyResetText.isNotEmpty()) " • Reset ${quota.weeklyResetText}" else "",
+                                                        text = "Hàng tuần" + if (quota.weeklyResetText.isNotEmpty()) " • Đặt lại ${quota.weeklyResetText}" else "",
                                                         style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
                                                         color = MuseColors.TextMuted
                                                     )
                                                     Text(
-                                                        text = "Sisa $leftPct%",
+                                                        text = "Còn $leftPct%",
                                                         style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
                                                         color = MuseColors.TextPrimary
                                                     )
@@ -398,11 +398,11 @@ fun MonitorPage(
 
                                         if (quota.additionalUsedPercent != null || quota.additionalLeftText.isNotEmpty()) {
                                             val extraInfo = buildString {
-                                                append("Additional: ")
+                                                append("Bổ sung: ")
                                                 if (quota.additionalLeftText.isNotEmpty()) {
                                                     append(quota.additionalLeftText)
                                                 } else if (quota.additionalUsedPercent != null) {
-                                                    append("Sisa ${(100 - quota.additionalUsedPercent).coerceIn(0, 100)}%")
+                                                    append("Còn ${(100 - quota.additionalUsedPercent).coerceIn(0, 100)}%")
                                                 }
                                             }
                                             Text(
@@ -413,7 +413,7 @@ fun MonitorPage(
                                         }
                                     } else {
                                         Text(
-                                            text = "Kuota belum tersinkron. Tekan ${if (isWarm) "Sync" else "Buka"} setelah login muse.ai.",
+                                            text = "Hạn mức chưa đồng bộ. Nhấn ${if (isWarm) "Đồng bộ" else "Mở"} sau khi đăng nhập muse.ai.",
                                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                             color = MuseColors.TextMuted
                                         )

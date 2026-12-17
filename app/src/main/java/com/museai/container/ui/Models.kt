@@ -4,21 +4,21 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 enum class AccountStatus(val label: String) {
-    ACTIVE("Aktif"),
-    NEW("Baru")
+    ACTIVE("Đang hoạt động"),
+    NEW("Tin mới")
 }
 
 enum class AccountFilter(val label: String) {
-    ALL("Semua"),
-    ACTIVE("Aktif"),
-    NEW("Baru")
+    ALL("Tất cả"),
+    ACTIVE("Đang hoạt động"),
+    NEW("Tin mới")
 }
 
 enum class HomeTab(val label: String) {
-    ACCOUNTS("Akun"),
-    MONITOR("Monitor"),
-    GROUP_ROOM("Grup"),
-    SETTINGS("Pengaturan")
+    ACCOUNTS("Tài khoản"),
+    MONITOR("Giám sát"),
+    GROUP_ROOM("Nhóm"),
+    SETTINGS("Cài đặt")
 }
 
 enum class AccentPreset(
@@ -26,12 +26,12 @@ enum class AccentPreset(
     val label: String,
     val color: Color
 ) {
-    ORANGE("emerald", "Oranye", Color(0xFFEC6619)),
-    TEAL("mint", "Hijau", Color(0xFF1F9D55)),
-    CYAN("cyan", "Biru", Color(0xFF2F7CF6)),
-    LAVENDER("lavender", "Ungu", Color(0xFF7C5CFC)),
-    PINK("coral", "Rose", Color(0xFFD9538F)),
-    YELLOW("amber", "Ochre", Color(0xFFB87314));
+    ORANGE("emerald", "Cam", Color(0xFFEC6619)),
+    TEAL("mint", "Xanh lá", Color(0xFF1F9D55)),
+    CYAN("cyan", "Xanh dương", Color(0xFF2F7CF6)),
+    LAVENDER("lavender", "Tím", Color(0xFF7C5CFC)),
+    PINK("coral", "Hồng", Color(0xFFD9538F)),
+    YELLOW("amber", "Vàng đất", Color(0xFFB87314));
 
     companion object {
         fun fromId(id: String): AccentPreset =
@@ -43,13 +43,13 @@ enum class AvatarIconPreset(
     val id: String,
     val label: String
 ) {
-    INITIALS("initials", "Inisial"),
-    PERSON("person", "Profil"),
-    HEADPHONES("headphones", "Audio"),
-    WORK("work", "Kerja"),
-    CODE("code", "Kode"),
-    FACE("face", "Santai"),
-    BOLT("bolt", "Cepat");
+    INITIALS("initials", "Chữ cái đầu"),
+    PERSON("person", "Hồ sơ"),
+    HEADPHONES("headphones", "Âm thanh"),
+    WORK("work", "Công việc"),
+    CODE("code", "Mã"),
+    FACE("face", "Thư giãn"),
+    BOLT("bolt", "Nhanh");
 
     companion object {
         fun fromId(id: String?): AvatarIconPreset =
@@ -77,7 +77,7 @@ data class MuseAccount(
     val accentId: String = AccentPreset.ORANGE.id,
     val avatarPath: String? = null,
     val avatarIconId: String = AvatarIconPreset.INITIALS.id,
-    val lastOpenedText: String = "Belum dibuka",
+    val lastOpenedText: String = "Chưa mở",
     val targetUrl: String = MUSE_BASE_URL,
     val openCount: Int = 0,
     val totalSessionSeconds: Long = 0L,

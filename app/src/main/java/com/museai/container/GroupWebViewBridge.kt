@@ -17,9 +17,9 @@ import org.json.JSONObject
 import kotlin.coroutines.resume
 
 /**
- * Bridges Cloudflare Space group turns with each account's isolated muse.ai WebView.
- * Runs inside the full-size background host with synthetic native touch pokes and
- * visibility keepalive so muse.ai wakes, submits, and streams replies fully in the background.
+ * Đưa một lượt Group Room local vào WebView muse.ai riêng của từng tài khoản
+ * và đọc câu trả lời về. Prompt do GroupRoom dựng (token-saver); bridge
+ * không tự thêm lịch sử/roster và không relay sang tài khoản khác.
  */
 internal data class LocalAttachmentPayload(
     val fileName: String,
@@ -27,12 +27,12 @@ internal data class LocalAttachmentPayload(
     val base64Data: String
 )
 
-internal class SpaceWebViewBridge(
+internal class GroupWebViewBridge(
     private val prepareAccountWebView: (MuseAccount) -> WebView?
 ) {
     suspend fun warmAccounts(members: List<RoomMember>) = coroutineScope {
         members.filter { it.hasSavedCookie }
-            .take(6)
+            .take(2)
             .map { member ->
                 async(Dispatchers.Default) {
                     try {
@@ -61,78 +61,56 @@ internal class SpaceWebViewBridge(
 
     suspend fun dispatchTurn(
         member: RoomMember,
-        roomName: String,
-        allMembers: List<RoomMember>,
-        recentMessages: List<SpaceMessage>,
-        latestUserText: String,
-        replyTo: SpaceMessage? = null,
-        fromSender: String? = null,
-        relayDepth: Int = 0,
+        prompt: String,
+        markerText: String,
         attachments: List<LocalAttachmentPayload> = emptyList(),
         onProgress: (String) -> Unit
     ): Result<String> {
         val account = member.account
-        onProgress("Membangunkan ${account.label}...")
+        onProgress("Đang gọi ${account.label}...")
 
         val webView = withContext(Dispatchers.Main) {
             prepareAccountWebView(account)
-        } ?: return Result.failure(IllegalStateException("Gagal menyiapkan WebView untuk ${account.label}"))
+        } ?: return Result.failure(IllegalStateException("Không chuẩn bị được WebView cho ${account.label}"))
 
-        // Wake Chromium compositor + muse.ai VM/focus immediately in background
         pokeWebView(webView)
 
-        // 1. Wait for muse.ai chat composer to appear
         val readyState = awaitComposerReady(webView, account.label, onProgress)
         if (readyState == ComposerState.LOGIN_REQUIRED) {
             return Result.failure(
-                IllegalStateException("${account.label} belum login di muse.ai. Buka tab Akun untuk login dulu.")
+                IllegalStateException("${account.label} chưa đăng nhập muse.ai. Mở tab Tài khoản để đăng nhập trước.")
             )
         }
         if (readyState != ComposerState.READY) {
             return Result.failure(
-                IllegalStateException("Halaman chat ${account.label} belum siap. Coba buka akun sekali lalu ulangi.")
+                IllegalStateException("Trang chat ${account.label} chưa sẵn sàng. Mở tài khoản một lần rồi thử lại.")
             )
         }
 
-        // 2. Capture baseline before injecting prompt
         val baselineJson = evalJson(webView, CAPTURE_BASELINE_JS)
         val baselineUserCount = baselineJson?.optInt("userCount", 0) ?: 0
         val baselineAssistantCount = baselineJson?.optInt("assistantCount", 0) ?: 0
         val baselineLastAssistantText = baselineJson?.optString("lastAssistantText", "") ?: ""
 
-        // 3. Build compact group context prompt
-        val prompt = buildTurnPrompt(
-            member = member,
-            roomName = roomName,
-            allMembers = allMembers,
-            recentMessages = recentMessages,
-            latestUserText = latestUserText,
-            replyTo = replyTo,
-            fromSender = fromSender,
-            relayDepth = relayDepth,
-            attachments = attachments
-        )
-
         if (attachments.isNotEmpty()) {
-            onProgress("Melampirkan ${attachments.size} file ke ${account.label}...")
+            onProgress("Đang đính kèm ${attachments.size} file cho ${account.label}...")
         } else {
-            onProgress("Mengirim ke ${account.label}...")
+            onProgress("Đang gửi cho ${account.label}...")
         }
         val submitted = submitPrompt(webView, prompt, attachments)
         if (!submitted) {
             return Result.failure(
-                IllegalStateException("Gagal mengirim pesan ke kotak chat ${account.label}.")
+                IllegalStateException("Không gửi được tin vào ô chat của ${account.label}.")
             )
         }
 
-        // 4. Wait for assistant reply to stream and stabilize while keeping background WebView awake
-        onProgress("${account.label} sedang menjawab...")
-        val cleanMarker = latestUserText
+        onProgress("${account.label} đang trả lời...")
+        val cleanMarker = markerText
             .lineSequence()
             .map { it.replace(Regex("[*_`#>]+"), "").trim() }
             .firstOrNull { it.length >= 6 }
             ?.take(72)
-            ?: latestUserText.trim().take(72)
+            ?: markerText.trim().take(72)
         val reply = awaitAssistantReply(
             webView = webView,
             baselineUserCount = baselineUserCount,
@@ -141,7 +119,7 @@ internal class SpaceWebViewBridge(
             userMessageMarker = cleanMarker,
             onStillThinking = { sec ->
                 if (sec >= 8) {
-                    onProgress("${account.label} memproses (${sec}d)...")
+                    onProgress("${account.label} đang xử lý (${sec}s)...")
                 }
             }
         )
@@ -151,7 +129,7 @@ internal class SpaceWebViewBridge(
         } else {
             Result.failure(
                 IllegalStateException(
-                    "${account.label}: balasan belum terbaca. Cek halaman Muse akun ini."
+                    "${account.label}: chưa đọc được câu trả lời. Kiểm tra trang Muse của tài khoản này."
                 )
             )
         }
@@ -435,63 +413,6 @@ internal class SpaceWebViewBridge(
             .take(7600)
     }
 
-    private fun buildTurnPrompt(
-        member: RoomMember,
-        roomName: String,
-        allMembers: List<RoomMember>,
-        recentMessages: List<SpaceMessage>,
-        latestUserText: String,
-        replyTo: SpaceMessage? = null,
-        fromSender: String? = null,
-        relayDepth: Int = 0,
-        attachments: List<LocalAttachmentPayload> = emptyList()
-    ): String {
-        val others = allMembers
-            .filter { it.account.id != member.account.id }
-            .joinToString(", ") { "${it.account.label} (@${it.mention})" }
-            .ifEmpty { "tidak ada" }
-
-        val history = recentMessages.takeLast(8)
-        val tasks = member.account.scheduledTasks.take(6)
-        val senderLabel = fromSender?.takeIf { it.isNotBlank() }
-        return buildString {
-            appendLine("[Muse Space #$roomName] Kamu adalah ${member.account.label} (@${member.mention}). Anggota lain: $others.")
-            if (tasks.isNotEmpty()) {
-                appendLine("Daftar tugas terdeteksi di akunmu: ${tasks.joinToString("; ")}")
-            }
-            if (history.isNotEmpty()) {
-                appendLine("Riwayat obrolan grup:")
-                history.forEach { msg ->
-                    val compact = msg.text.replace('\n', ' ').trim().take(360)
-                    appendLine("- ${msg.sender}: $compact")
-                }
-            }
-            if (replyTo != null && senderLabel == null) {
-                val replySnippet = replyTo.text.replace('\n', ' ').trim().take(240)
-                appendLine("Membalas pesan dari ${replyTo.sender}: \"$replySnippet\"")
-            }
-            if (attachments.isNotEmpty()) {
-                appendLine("Lampiran file yang disertakan langsung di chat ini: ${attachments.joinToString(", ") { it.fileName }}.")
-            }
-            if (senderLabel != null) {
-                appendLine("Pesan estafet dari $senderLabel untuk kamu: $latestUserText")
-                appendLine("Pesan terbaru adalah tugas estafet dari $senderLabel yang men-tag kamu di Muse Multi. Kerjakan tugas itu sampai tuntas menggunakan kemampuan dan tools Muse yang tersedia pada akun ini.")
-            } else {
-                appendLine("Pesan untuk kamu: $latestUserText")
-                appendLine("Pesan terbaru adalah tugas spesifik dari pengguna yang men-tag kamu di Muse Multi. Kerjakan tugas itu sampai tuntas menggunakan kemampuan dan tools Muse yang tersedia pada akun ini.")
-            }
-            appendLine("Lakukan tindakan yang diminta sebelum membalas. Jangan berhenti pada rencana, konfirmasi, atau ringkasan cara mengerjakannya.")
-            appendLine("Gunakan hanya informasi dan sumber yang jelas diperlukan untuk tugas tersebut. Jika tugas secara spesifik meminta memakai sidechat, memori, workspace, atau file tertentu, gunakan hanya konteks yang relevan dari sumber itu untuk menyelesaikannya. Jangan membuka atau mengungkap materi pribadi lain yang tidak diminta.")
-            appendLine("Sesudah selesai, jelaskan dengan cukup rinci apa yang dikerjakan dan hasil konkretnya, termasuk file atau item yang dibuat/diubah, tanpa menyalin data pribadi yang tidak diperlukan. Jika tindakan benar-benar terhalang oleh izin, kebijakan akun, atau kemampuan Muse, jelaskan kendalanya dan langkah berikutnya; jangan mengaku selesai bila belum.")
-            if (relayDepth < 4) {
-                appendLine("Jika perlu mengoper/estafet ke anggota lain di grup, sebut @handle mereka (contoh dari daftar anggota lain) agar sistem otomatis memanggil mereka.")
-            } else {
-                appendLine("Ini giliran estafet terakhir, berikan jawaban penutup yang tuntas tanpa men-tag anggota lain.")
-            }
-            append("Balas di Group Room sebagai ${member.account.label} dengan penjelasan hasil yang substantif.")
-        }
-    }
-
     private suspend fun evalJson(webView: WebView, script: String): JSONObject? =
         withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { cont ->
@@ -520,7 +441,7 @@ internal class SpaceWebViewBridge(
     }
 
     companion object {
-        private const val TAG = "SpaceWebViewBridge"
+        private const val TAG = "GroupWebViewBridge"
 
         private const val FIND_COMPOSER_FN = """
             function findComposer() {
