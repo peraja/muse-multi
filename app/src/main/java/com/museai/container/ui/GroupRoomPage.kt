@@ -62,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +84,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import com.museai.container.GroupRoom
 import com.museai.container.PendingGroupAttachment
 import com.museai.container.RoomMember
@@ -551,7 +553,7 @@ internal fun GroupRoomPage(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GroupOutputMode.entries.forEach { mode ->
+                    listOf(GroupOutputMode.NHANH, GroupOutputMode.CHUAN, GroupOutputMode.SAU).forEach { mode ->
                         val selected = room.outputMode == mode
                         Surface(
                             onClick = { room.outputMode = mode },
@@ -619,7 +621,9 @@ internal fun GroupRoomPage(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                room.sessionLogs.lastOrNull()?.let { last ->
+                val lastLog = room.sessionLogs.lastOrNull()
+                if (lastLog != null) {
+                    val last = lastLog
                     Text(
                         text = "Phiên gần nhất: ${last.accounts.size} lượt (${last.accounts.joinToString(", ")}) • ${last.modeLabel} • prompt ${last.promptChars} ký tự • trả lời ${last.replyChars} ký tự",
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
@@ -746,9 +750,25 @@ internal fun GroupRoomPage(
         }
     }
     if (showMultiConfirm) {
-        val targets = room.dispatchTargets()
-        AlertDialog(
-            onDismissRequest = { showMultiConfirm = false },
+        MultiConfirmDialog(
+            room = room,
+            onDismiss = { showMultiConfirm = false },
+            onConfirm = {
+                showMultiConfirm = false
+                localError = room.send(context, confirmedMulti = true)
+            }
+        )
+    }
+}
+@Composable
+private fun MultiConfirmDialog(
+    room: GroupRoom,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val targets = room.dispatchTargets()
+    AlertDialog(
+        onDismissRequest = onDismiss,
             title = {
                 Text(
                     text = "Phiên này = ${targets.size} lượt",
@@ -761,21 +781,18 @@ internal fun GroupRoomPage(
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp)
                 )
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    showMultiConfirm = false
-                    localError = room.send(context, confirmedMulti = true)
-                }) {
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
                     Text("Gửi ${targets.size} lượt", style = MaterialTheme.typography.labelLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold))
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showMultiConfirm = false }) {
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
                     Text("Huỷ", style = MaterialTheme.typography.labelLarge.copy(fontSize = 17.sp))
                 }
             }
         )
-    }
+
 }
 
 @Composable

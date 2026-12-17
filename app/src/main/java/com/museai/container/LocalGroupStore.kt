@@ -44,46 +44,46 @@ internal class LocalGroupStore(context: Context) {
         return runCatching {
             val root = JSONObject(file.readText())
             val msgArr = root.optJSONArray("messages") ?: JSONArray()
-            val messages = buildList {
-                for (i in 0 until msgArr.length()) {
-                    val o = msgArr.optJSONObject(i) ?: continue
-                    val mentions = o.optJSONArray("mentions")?.let { arr ->
-                        buildList { for (j in 0 until arr.length()) add(arr.optString(j)) }
-                    } ?: emptyList()
-                    add(
-                        GroupMessage(
-                            id = o.optLong("id"),
-                            sender = o.optString("sender"),
-                            role = o.optString("role"),
-                            text = o.optString("text"),
-                            mentions = mentions,
-                            createdAt = o.optLong("createdAt")
-                        )
+            val messages = mutableListOf<GroupMessage>()
+            for (i in 0 until msgArr.length()) {
+                val o = msgArr.optJSONObject(i) ?: continue
+                messages.add(
+                    GroupMessage(
+                        id = o.optLong("id"),
+                        sender = o.optString("sender"),
+                        role = o.optString("role"),
+                        text = o.optString("text"),
+                        mentions = parseStringArray(o.optJSONArray("mentions")),
+                        createdAt = o.optLong("createdAt")
                     )
-                }
+                )
             }
             val logArr = root.optJSONArray("logs") ?: JSONArray()
-            val logs = buildList {
-                for (i in 0 until logArr.length()) {
-                    val o = logArr.optJSONObject(i) ?: continue
-                    val accounts = o.optJSONArray("accounts")?.let { arr ->
-                        buildList { for (j in 0 until arr.length()) add(arr.optString(j)) }
-                    } ?: emptyList()
-                    add(
-                        GroupSessionLog(
-                            atEpochMs = o.optLong("at"),
-                            accounts = accounts,
-                            promptChars = o.optInt("promptChars"),
-                            replyChars = o.optInt("replyChars"),
-                            modeLabel = o.optString("mode"),
-                            toolsAllowed = o.optBoolean("tools")
-                        )
+            val logs = mutableListOf<GroupSessionLog>()
+            for (i in 0 until logArr.length()) {
+                val o = logArr.optJSONObject(i) ?: continue
+                logs.add(
+                    GroupSessionLog(
+                        atEpochMs = o.optLong("at"),
+                        accounts = parseStringArray(o.optJSONArray("accounts")),
+                        promptChars = o.optInt("promptChars"),
+                        replyChars = o.optInt("replyChars"),
+                        modeLabel = o.optString("mode"),
+                        toolsAllowed = o.optBoolean("tools")
                     )
-                }
+                )
             }
             val nextId = root.optLong("nextId", (messages.maxOfOrNull { it.id } ?: 0L) + 1L)
             Snapshot(messages.takeLast(MAX_MESSAGES), logs.takeLast(MAX_LOGS), nextId.coerceAtLeast(1L))
         }.getOrDefault(Snapshot(emptyList(), emptyList(), 1L))
+    }
+
+
+    private fun parseStringArray(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<String>()
+        for (j in 0 until arr.length()) out.add(arr.optString(j))
+        return out
     }
 
     fun save(messages: List<GroupMessage>, logs: List<GroupSessionLog>, nextId: Long) {

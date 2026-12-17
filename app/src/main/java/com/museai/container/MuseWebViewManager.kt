@@ -936,7 +936,12 @@ class MuseWebViewManager {
 
         /** Đúng host muse.ai (không substring, tránh muse.ai.evil.com). */
         fun isExactMuseHost(rawUrl: String?): Boolean {
-            val uri = runCatching { Uri.parse(rawUrl ?: return false) }.getOrNull() ?: return false
+            if (rawUrl.isNullOrBlank()) return false
+            val uri = try {
+                Uri.parse(rawUrl)
+            } catch (e: Exception) {
+                return false
+            }
             return uri.scheme.equals("https", ignoreCase = true) &&
                 uri.host.equals("muse.ai", ignoreCase = true)
         }

@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -368,7 +369,7 @@ internal class GroupRoom(
         val appContext = context.applicationContext
 
         scope.launch {
-            val payloads = if (attachedItems.isNotEmpty()) {
+            val payloads: List<LocalAttachmentPayload> = if (attachedItems.isNotEmpty()) {
                 withContext(Dispatchers.IO) { readAttachmentPayloads(appContext, attachedItems) }
             } else {
                 emptyList()
@@ -454,7 +455,7 @@ internal class GroupRoom(
         val modeAtSend = outputMode
         val toolsAtSend = allowTools
         val job = scope.launch {
-            val failures = mutableListOf<String>()
+            val failures: MutableList<String> = Collections.synchronizedList(mutableListOf<String>())
             val ready = targets.filter { member ->
                 if (!member.hasSavedCookie) {
                     failures.add("${member.account.label} chưa đăng nhập muse.ai")
@@ -473,63 +474,25 @@ internal class GroupRoom(
             }
             publishAggregateStatus()
 
-            var promptCharsTotal = 0
-            var replyCharsTotal = 0
+            val promptCharsTotal = AtomicInteger(0)
+            val replyCharsTotal = AtomicInteger(0)
             try {
                 coroutineScope {
-                    ready.map { member ->
+                    val jobs = ready.map { member ->
                         async(Dispatchers.Default) {
-                            val prompt = buildPrompt(member, taskText, replyTo)
-                            synchronized(this@GroupRoom) { promptCharsTotal += prompt.length }
-                            val mutex = accountMutexes.computeIfAbsent(member.account.id) { Mutex() }
-                            try {
-                                dispatchSemaphore.withPermit {
-                                    mutex.withLock {
-                                        val result = bridge.dispatchTurn(
-                                            member = member,
-                                            prompt = prompt,
-                                            markerText = taskText,
-                                            attachments = attachments,
-                                            onProgress = { status ->
-                                                statusByAccount[member.account.id] = status
-                                                scope.launch(Dispatchers.Main) { publishAggregateStatus() }
-                                            }
-                                        )
-                                        withContext(Dispatchers.Main) {
-                                            result.onSuccess { replyText ->
-                                                synchronized(this@GroupRoom) { replyCharsTotal += replyText.length }
-                                                // Không relay: @mention trong câu trả lời không tự gọi ghế khác.
-                                                appendMessage(
-                                                    GroupMessage(
-                                                        id = nextId.getAndIncrement(),
-                                                        sender = member.account.label,
-                                                        role = "agent",
-                                                        text = replyText,
-                                                        mentions = emptyList(),
-                                                        createdAt = System.currentTimeMillis()
-                                                    )
-                                                )
-                                            }.onFailure { err ->
-                                                if (err is CancellationException) throw err
-                                                failures.add(err.localizedMessage ?: "${member.account.label} không trả lời được")
-                                            }
-                                        }
-                                    }
-                                }
-                            } finally {
-                                markUnreadSuppressed(member.account.id, 5_000L)
-                                withContext(Dispatchers.Main) {
-                                    onAccountTurnFinished(member.account.id)
-                                    val remaining = activeTurnCounts[member.account.id]?.decrementAndGet() ?: 0
-                                    if (remaining <= 0) {
-                                        activeTurnCounts.remove(member.account.id)
-                                        statusByAccount.remove(member.account.id)
-                                    }
-                                    publishAggregateStatus()
-                                }
-                            }
+                            dispatchToMember(
+                                member = member,
+                                bridge = bridge,
+                                taskText = taskText,
+                                replyTo = replyTo,
+                                attachments = attachments,
+                                failures = failures,
+                                promptCharsTotal = promptCharsTotal,
+                                replyCharsTotal = replyCharsTotal
+                            )
                         }
-                    }.awaitAll()
+                    }
+                    jobs.awaitAll()
                 }
             } finally {
                 publishAggregateStatus()
@@ -538,8 +501,8 @@ internal class GroupRoom(
             sessionLogs = (sessionLogs + GroupSessionLog(
                 atEpochMs = System.currentTimeMillis(),
                 accounts = ready.map { it.account.label },
-                promptChars = promptCharsTotal,
-                replyChars = replyCharsTotal,
+                promptChars = promptCharsTotal.get(),
+                replyChars = replyCharsTotal.get(),
                 modeLabel = modeAtSend.label,
                 toolsAllowed = toolsAtSend
             )).takeLast(100)
@@ -550,6 +513,71 @@ internal class GroupRoom(
         }
         activeDispatchJobs.add(job)
         job.invokeOnCompletion { activeDispatchJobs.remove(job) }
+    }
+
+
+    /** Một lượt gọi một ghế; tách riêng để tránh lambda lồng sâu (FIR StackOverflow). */
+    private suspend fun dispatchToMember(
+        member: RoomMember,
+        bridge: GroupWebViewBridge,
+        taskText: String,
+        replyTo: GroupMessage?,
+        attachments: List<LocalAttachmentPayload>,
+        failures: MutableList<String>,
+        promptCharsTotal: AtomicInteger,
+        replyCharsTotal: AtomicInteger
+    ) {
+        val prompt = buildPrompt(member, taskText, replyTo)
+        promptCharsTotal.addAndGet(prompt.length)
+        val mutex = accountMutexes.computeIfAbsent(member.account.id) { Mutex() }
+        try {
+            val result: Result<String> = dispatchSemaphore.withPermit {
+                mutex.withLock {
+                    bridge.dispatchTurn(
+                        member = member,
+                        prompt = prompt,
+                        markerText = taskText,
+                        attachments = attachments,
+                        onProgress = { status: String ->
+                            statusByAccount[member.account.id] = status
+                            scope.launch(Dispatchers.Main) { publishAggregateStatus() }
+                        }
+                    )
+                }
+            }
+            withContext(Dispatchers.Main) {
+                val replyText = result.getOrNull()
+                if (replyText != null) {
+                    replyCharsTotal.addAndGet(replyText.length)
+                    // Không relay: @mention trong câu trả lời không tự gọi ghế khác.
+                    appendMessage(
+                        GroupMessage(
+                            id = nextId.getAndIncrement(),
+                            sender = member.account.label,
+                            role = "agent",
+                            text = replyText,
+                            mentions = emptyList(),
+                            createdAt = System.currentTimeMillis()
+                        )
+                    )
+                } else {
+                    val err = result.exceptionOrNull()
+                    if (err is CancellationException) throw err
+                    failures.add(err?.localizedMessage ?: "${member.account.label} không trả lời được")
+                }
+            }
+        } finally {
+            markUnreadSuppressed(member.account.id, 5_000L)
+            withContext(Dispatchers.Main) {
+                onAccountTurnFinished(member.account.id)
+                val remaining = activeTurnCounts[member.account.id]?.decrementAndGet() ?: 0
+                if (remaining <= 0) {
+                    activeTurnCounts.remove(member.account.id)
+                    statusByAccount.remove(member.account.id)
+                }
+                publishAggregateStatus()
+            }
+        }
     }
 
     companion object {
