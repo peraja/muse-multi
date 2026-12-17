@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +48,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 class MainActivity : ComponentActivity() {
     private lateinit var accountRepository: AccountRepository
@@ -108,18 +106,9 @@ class MainActivity : ComponentActivity() {
     private var webViewRenderEpoch by mutableIntStateOf(0)
     private var sessionStartElapsedMs: Long = 0L
     private var lastHomeBackPressedMs: Long = 0L
-    private var lastUpdateCheckElapsedMs: Long = 0L
-    private lateinit var spaceWebViewBridge: SpaceWebViewBridge
+    private lateinit var groupWebViewBridge: GroupWebViewBridge
 
-    private var installedVersion by mutableStateOf("1.3.3")
-    private var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
-    private var showUpdateDialog by mutableStateOf(false)
-    private var isCheckingUpdate by mutableStateOf(false)
-    private var updateStatusMessage by mutableStateOf<String?>(null)
-    private var isDownloadingUpdate by mutableStateOf(false)
-    private var downloadProgress by mutableIntStateOf(0)
-    private var downloadError by mutableStateOf<String?>(null)
-    private var downloadedApkFile by mutableStateOf<File?>(null)
+    private var installedVersion by mutableStateOf("1.5.0-local1")
     private var cardSoundEnabled by mutableStateOf(true)
     private var backgroundMonitorEnabled by mutableStateOf(true)
 
@@ -139,18 +128,18 @@ class MainActivity : ComponentActivity() {
             isFocusableInTouchMode = false
             descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
-        spaceWebViewBridge = SpaceWebViewBridge(::prepareAccountWebViewForSpace)
+        groupWebViewBridge = GroupWebViewBridge(::prepareAccountWebViewForGroup)
         groupRoom = GroupRoom(
+            context = this,
             scope = lifecycleScope,
-            spaceClient = CloudflareSpaceClient(this),
-            webBridge = spaceWebViewBridge,
+            webBridge = groupWebViewBridge,
             onAccountTurnFinished = { accountId ->
                 webViewManager.resetUnreadBaseline(accountId)
             }
         )
         accounts = accountRepository.loadAccounts()
         dailyActivity = accountRepository.loadRecentDailyActivity()
-        installedVersion = GitHubUpdateManager.getInstalledVersionName(this)
+        installedVersion = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "1.5.0-local1"
         val appPrefs = getSharedPreferences("muse_app_prefs", MODE_PRIVATE)
         cardSoundEnabled = appPrefs.getBoolean("card_sound_enabled", true)
         backgroundMonitorEnabled = appPrefs.getBoolean("bg_monitor_enabled", true)
@@ -158,12 +147,11 @@ class MainActivity : ComponentActivity() {
         MuseNotificationHelper.ensureChannels(this)
         requestNotificationPermissionIfNeeded()
         handleNotificationIntent(intent)
-        checkForAppUpdate(manual = false)
 
         if (!webViewManager.isMultiProfileSupported) {
             Toast.makeText(
                 this,
-                "WebView perangkat tidak mendukung Multi-Profile terisolasi.",
+                "WebView máy này không hỗ trợ Multi-Profile: chỉ dùng được 1 tài khoản, thêm tài khoản thứ hai sẽ bị chặn.",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -178,8 +166,8 @@ class MainActivity : ComponentActivity() {
                         val isTelemetryTab = selectedHomeTab == HomeTab.MONITOR
                         refreshTelemetry(probeNetwork = telemetry.museOnline == null, checkCookies = true)
                         if (selectedHomeTab == HomeTab.GROUP_ROOM) {
+                            // Không hâm nóng mọi tài khoản khi mở phòng (tiết kiệm pin/token).
                             refreshGroupRoom()
-                            warmGroupRoomAgents()
                         }
                         if (isTelemetryTab) {
                             while (activeAccountId == null && selectedHomeTab == HomeTab.MONITOR) {
@@ -255,7 +243,7 @@ class MainActivity : ComponentActivity() {
                         onFilterSelected = { selectedFilter = it },
                         onRefreshTelemetry = { refreshTelemetry(probeNetwork = true, checkCookies = true) },
                         onOpenAccount = { target -> openAccount(target) },
-                        onAddAccountClick = { showAddSheet = true },
+                        onAddAccountClick = { requestAddAccount() },
                         onRenameAccount = { target, newLabel -> renameAccount(target, newLabel) },
                         onPickAvatarPhoto = { target ->
                             pendingAvatarAccountId = target.id
@@ -284,22 +272,8 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         installedVersion = installedVersion,
-                        availableUpdate = availableUpdate,
-                        showUpdateDialog = showUpdateDialog,
-                        isCheckingUpdate = isCheckingUpdate,
-                        updateStatusMessage = updateStatusMessage,
-                        isDownloadingUpdate = isDownloadingUpdate,
-                        downloadProgress = downloadProgress,
-                        downloadError = downloadError,
-                        hasDownloadedApk = downloadedApkFile?.exists() == true,
                         cardSoundEnabled = cardSoundEnabled,
                         backgroundMonitorEnabled = backgroundMonitorEnabled,
-                        onCheckUpdateClick = { checkForAppUpdate(manual = true) },
-                        onOpenUpdateDialog = { showUpdateDialog = true },
-                        onDismissUpdateDialog = {
-                            if (!isDownloadingUpdate) showUpdateDialog = false
-                        },
-                        onStartUpdateDownload = { startOrInstallUpdate() },
                         onToggleCardSound = { enabled ->
                             cardSoundEnabled = enabled
                             CardSoundEffects.enabled = enabled
@@ -419,7 +393,6 @@ class MainActivity : ComponentActivity() {
         webViewManager.resumeAllWarmWebViews()
         if (groupRoom.activeDispatchAccountIds.isNotEmpty()) {
             webViewManager.nudgeWarmWebViews(groupRoom.activeDispatchAccountIds)
-            groupRoom.refreshNow()
         }
         if (currentId != null) {
             if (sessionStartElapsedMs == 0L) {
@@ -428,16 +401,13 @@ class MainActivity : ComponentActivity() {
             webViewManager.resumeActiveWebView(currentId)
         } else {
             refreshTelemetry(probeNetwork = false, checkCookies = true)
-            if (SystemClock.elapsedRealtime() - lastUpdateCheckElapsedMs >= 30L * 60L * 1000L) {
-                checkForAppUpdate(manual = false)
-            }
         }
     }
 
     override fun onPause() {
         flushActiveSessionDuration()
         webViewManager.flushAllCookies()
-        // Keep active Muse Space dispatch WebViews running across brief minimizes
+        // Giữ WebView đang chạy lượt Group Room khi thu nhỏ app
         webViewManager.pauseAllWebViews(exceptIds = groupRoom.activeDispatchAccountIds)
         super.onPause()
     }
@@ -448,32 +418,19 @@ class MainActivity : ComponentActivity() {
         groupRoom.syncAccounts(accounts, cookies)
     }
 
-    private fun warmGroupRoomAgents() {
-        val toWarm = groupRoom.members.filter { it.hasSavedCookie }.take(6)
-        toWarm.forEach { groupRoom.markUnreadSuppressed(it.account.id, 10_000L) }
-        lifecycleScope.launch {
-            spaceWebViewBridge.warmAccounts(toWarm)
-            toWarm.forEach {
-                groupRoom.markUnreadSuppressed(it.account.id, 4_000L)
-                webViewManager.resetUnreadBaseline(it.account.id)
-            }
-            warmAccountIds = webViewManager.warmAccountIds
-        }
-    }
-
     private fun warmGroupRoomAgent(account: MuseAccount) {
         val member = groupRoom.members.firstOrNull { it.account.id == account.id } ?: return
         if (!member.hasSavedCookie) return
         groupRoom.markUnreadSuppressed(member.account.id, 10_000L)
         lifecycleScope.launch {
-            spaceWebViewBridge.warmAccounts(listOf(member))
+            groupWebViewBridge.warmAccounts(listOf(member))
             groupRoom.markUnreadSuppressed(member.account.id, 4_000L)
             webViewManager.resetUnreadBaseline(member.account.id)
             warmAccountIds = webViewManager.warmAccountIds
         }
     }
 
-    private fun prepareAccountWebViewForSpace(account: MuseAccount): android.webkit.WebView {
+    private fun prepareAccountWebViewForGroup(account: MuseAccount): android.webkit.WebView {
         webViewManager.setAccountEventCallbacks(
             accountId = account.id,
             onIdentityDetected = { name ->
@@ -665,6 +622,18 @@ class MainActivity : ComponentActivity() {
         webViewManager.setAccountBackgroundState(account.id, inBackground = false)
     }
 
+    private fun requestAddAccount() {
+        if (!webViewManager.isMultiProfileSupported && accounts.isNotEmpty()) {
+            Toast.makeText(
+                this,
+                "WebView máy này không hỗ trợ Multi-Profile nên không thêm được tài khoản thứ hai (tránh dùng chung cookie, đè phiên nhau). Cập nhật Android System WebView rồi thử lại.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        showAddSheet = true
+    }
+
     private fun createAndOpenAccount(label: String, accentId: String, avatarIconId: String) {
         val nowMs = System.currentTimeMillis()
         val newAccount = MuseAccount(
@@ -840,73 +809,6 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-
-    private fun checkForAppUpdate(manual: Boolean) {
-        if (isCheckingUpdate) return
-        isCheckingUpdate = true
-        lastUpdateCheckElapsedMs = SystemClock.elapsedRealtime()
-        if (manual) {
-            updateStatusMessage = "Memeriksa rilis terbaru di GitHub..."
-        }
-        lifecycleScope.launch {
-            when (val result = GitHubUpdateManager.checkForUpdate(installedVersion)) {
-                is UpdateCheckResult.Available -> {
-                    availableUpdate = result.info
-                    updateStatusMessage = "Update v${result.info.latestVersion} tersedia"
-                    if (manual) {
-                        showUpdateDialog = true
-                    }
-                }
-                is UpdateCheckResult.UpToDate -> {
-                    availableUpdate = null
-                    updateStatusMessage = "Sudah versi terbaru (v${result.currentVersion})"
-                    if (manual) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Muse Multi sudah versi terbaru (v${result.currentVersion})",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-                is UpdateCheckResult.Error -> {
-                    if (manual) {
-                        updateStatusMessage = result.message
-                        Toast.makeText(this@MainActivity, result.message, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            isCheckingUpdate = false
-        }
-    }
-
-    private fun startOrInstallUpdate() {
-        val info = availableUpdate ?: return
-        val existingFile = downloadedApkFile
-        if (existingFile != null && existingFile.exists()) {
-            GitHubUpdateManager.installApk(this, existingFile)
-            return
-        }
-        if (isDownloadingUpdate) return
-
-        isDownloadingUpdate = true
-        downloadProgress = 0
-        downloadError = null
-
-        lifecycleScope.launch {
-            val result = GitHubUpdateManager.downloadApk(
-                context = this@MainActivity,
-                info = info,
-                onProgress = { pct -> downloadProgress = pct }
-            )
-            isDownloadingUpdate = false
-            result.onSuccess { apkFile ->
-                downloadedApkFile = apkFile
-                GitHubUpdateManager.installApk(this@MainActivity, apkFile)
-            }.onFailure { err ->
-                downloadError = err.localizedMessage ?: "Gagal mengunduh file APK"
-            }
         }
     }
 

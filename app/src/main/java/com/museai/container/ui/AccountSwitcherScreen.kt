@@ -1,6 +1,5 @@
 package com.museai.container.ui
 
-import android.graphics.BitmapFactory
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
@@ -14,7 +13,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -34,11 +32,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
@@ -49,23 +45,17 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.MarkChatUnread
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NorthEast
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -90,7 +80,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -99,7 +88,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import com.museai.container.AppUpdateInfo
 import com.museai.container.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -109,8 +97,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
-import java.util.Locale
-import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -145,21 +131,9 @@ fun AccountSwitcherScreen(
     onCloseWarmTab: (MuseAccount) -> Unit,
     onCloseAllWarmTabs: () -> Unit,
     onSyncAccountQuota: (MuseAccount) -> Unit,
-    installedVersion: String = "1.3.3",
-    availableUpdate: AppUpdateInfo? = null,
-    showUpdateDialog: Boolean = false,
-    isCheckingUpdate: Boolean = false,
-    updateStatusMessage: String? = null,
-    isDownloadingUpdate: Boolean = false,
-    downloadProgress: Int = 0,
-    downloadError: String? = null,
-    hasDownloadedApk: Boolean = false,
+    installedVersion: String = "1.5.0-local1",
     cardSoundEnabled: Boolean = true,
     backgroundMonitorEnabled: Boolean = true,
-    onCheckUpdateClick: () -> Unit = {},
-    onOpenUpdateDialog: () -> Unit = {},
-    onDismissUpdateDialog: () -> Unit = {},
-    onStartUpdateDownload: () -> Unit = {},
     onToggleCardSound: (Boolean) -> Unit = {},
     onToggleBackgroundMonitor: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
@@ -190,9 +164,6 @@ fun AccountSwitcherScreen(
                         selectedFilter = selectedFilter,
                         telemetry = telemetry,
                         warmAccountIds = warmAccountIds,
-                        availableUpdate = availableUpdate,
-                        onOpenUpdateDialog = onOpenUpdateDialog,
-                        onCheckUpdateClick = onCheckUpdateClick,
                         onFilterSelected = onFilterSelected,
                         onRefreshTelemetry = onRefreshTelemetry,
                         onInspectAccount = { inspectingAccountId = it.id },
@@ -219,15 +190,10 @@ fun AccountSwitcherScreen(
 
                     HomeTab.SETTINGS -> SettingsPage(
                         installedVersion = installedVersion,
-                        availableUpdate = availableUpdate,
-                        isCheckingUpdate = isCheckingUpdate,
-                        updateStatusMessage = updateStatusMessage,
                         cardSoundEnabled = cardSoundEnabled,
                         backgroundMonitorEnabled = backgroundMonitorEnabled,
                         warmCount = warmAccountIds.size,
                         profileStorageBytes = telemetry.profileStorageBytes,
-                        onCheckUpdateClick = onCheckUpdateClick,
-                        onOpenUpdateDialog = onOpenUpdateDialog,
                         onToggleCardSound = onToggleCardSound,
                         onToggleBackgroundMonitor = onToggleBackgroundMonitor,
                         onCloseAllWarmTabs = onCloseAllWarmTabs
@@ -239,7 +205,6 @@ fun AccountSwitcherScreen(
             EditorialBottomNavBar(
                 selectedTab = selectedHomeTab,
                 totalUnread = totalUnread,
-                hasUpdateAvailable = availableUpdate != null,
                 onTabSelected = onHomeTabSelected,
                 onAddClick = onAddAccountClick,
                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -327,18 +292,6 @@ fun AccountSwitcherScreen(
         )
     }
 
-    if (showUpdateDialog && availableUpdate != null) {
-        AppUpdateDialog(
-            installedVersion = installedVersion,
-            updateInfo = availableUpdate,
-            isDownloading = isDownloadingUpdate,
-            downloadProgress = downloadProgress,
-            downloadError = downloadError,
-            hasDownloadedApk = hasDownloadedApk,
-            onDismiss = onDismissUpdateDialog,
-            onDownloadOrInstall = onStartUpdateDownload
-        )
-    }
 }
 
 @Composable
@@ -347,9 +300,6 @@ private fun AccountsPage(
     selectedFilter: AccountFilter,
     telemetry: HomeTelemetry,
     warmAccountIds: Set<String>,
-    availableUpdate: AppUpdateInfo?,
-    onOpenUpdateDialog: () -> Unit,
-    onCheckUpdateClick: () -> Unit,
     onFilterSelected: (AccountFilter) -> Unit,
     onRefreshTelemetry: () -> Unit,
     onInspectAccount: (MuseAccount) -> Unit,
@@ -463,41 +413,6 @@ private fun AccountsPage(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val hasUpdate = availableUpdate != null
-                        Surface(
-                            onClick = {
-                                if (hasUpdate) onOpenUpdateDialog() else onCheckUpdateClick()
-                            },
-                            shape = CircleShape,
-                            color = if (hasUpdate) MuseColors.AccentSoft else MuseColors.SurfaceWhite,
-                            border = BorderStroke(
-                                1.dp,
-                                if (hasUpdate) MuseColors.AccentBorder else MuseColors.BorderSubtle
-                            )
-                        ) {
-                            Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (hasUpdate) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
-                                    contentDescription = if (hasUpdate) {
-                                        "Update v${availableUpdate?.latestVersion} tersedia"
-                                    } else {
-                                        "Cek pembaruan aplikasi"
-                                    },
-                                    tint = if (hasUpdate) MuseColors.Accent else MuseColors.TextSecondary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                if (hasUpdate) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .offset(x = (-7).dp, y = 7.dp)
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(MuseColors.StatusDanger)
-                                    )
-                                }
-                            }
-                        }
                         Surface(
                             onClick = onRefreshTelemetry,
                             shape = CircleShape,
@@ -1810,7 +1725,6 @@ internal fun DotMatrixIndicator(
 private fun EditorialBottomNavBar(
     selectedTab: HomeTab,
     totalUnread: Int,
-    hasUpdateAvailable: Boolean,
     onTabSelected: (HomeTab) -> Unit,
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1872,7 +1786,6 @@ private fun EditorialBottomNavBar(
                 icon = Icons.Rounded.Settings,
                 label = "Pengaturan",
                 selected = selectedTab == HomeTab.SETTINGS,
-                badgeCount = if (hasUpdateAvailable) 1 else 0,
                 onClick = { onTabSelected(HomeTab.SETTINGS) }
             )
         }
@@ -2354,180 +2267,4 @@ private fun ConfirmActionDialog(
             }
         }
     )
-}
-
-@Composable
-private fun AppUpdateDialog(
-    installedVersion: String,
-    updateInfo: AppUpdateInfo,
-    isDownloading: Boolean,
-    downloadProgress: Int,
-    downloadError: String?,
-    hasDownloadedApk: Boolean,
-    onDismiss: () -> Unit,
-    onDownloadOrInstall: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MuseColors.SurfaceWhite,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MuseColors.AccentSoft,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
-                            contentDescription = null,
-                            tint = MuseColors.Accent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Column {
-                    Text(
-                        text = "Update Tersedia",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MuseColors.TextPrimary
-                    )
-                    Text(
-                        text = "v$installedVersion -> v${updateInfo.latestVersion}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MuseColors.AccentText
-                    )
-                }
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = updateInfo.releaseTitle,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MuseColors.TextPrimary
-                )
-
-                if (updateInfo.releaseNotes.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MuseColors.SurfaceSoft,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(148.dp)
-                    ) {
-                        Text(
-                            text = updateInfo.releaseNotes,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MuseColors.TextSecondary,
-                            modifier = Modifier
-                                .verticalScroll(rememberScrollState())
-                                .padding(12.dp)
-                        )
-                    }
-                }
-
-                if (updateInfo.apkSizeBytes > 0L) {
-                    Text(
-                        text = "Ukuran file: ${formatBytes(updateInfo.apkSizeBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MuseColors.TextMuted
-                    )
-                }
-
-                if (isDownloading) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Mengunduh APK...",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MuseColors.TextSecondary
-                            )
-                            Text(
-                                text = "$downloadProgress%",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MuseColors.AccentText
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { downloadProgress / 100f },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(CircleShape),
-                            color = MuseColors.Accent,
-                            trackColor = MuseColors.SurfaceSoft
-                        )
-                    }
-                }
-
-                if (!downloadError.isNullOrBlank()) {
-                    Text(
-                        text = downloadError,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MuseColors.StatusDanger
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onDownloadOrInstall,
-                enabled = !isDownloading,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MuseColors.Accent,
-                    contentColor = Color.White
-                )
-            ) {
-                Text(
-                    text = when {
-                        isDownloading -> "Mengunduh..."
-                        hasDownloadedApk -> "Pasang Sekarang"
-                        else -> "Unduh & Pasang"
-                    },
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !isDownloading
-            ) {
-                Text("Nanti", color = MuseColors.TextSecondary)
-            }
-        }
-    )
-}
-
-internal fun formatCompactDuration(totalSeconds: Long): String {
-    if (totalSeconds <= 0L) return "0m"
-    val hours = totalSeconds / 3600L
-    val minutes = (totalSeconds % 3600L) / 60L
-    val seconds = totalSeconds % 60L
-    return when {
-        hours > 0L -> "${hours}j ${minutes}m"
-        minutes > 0L -> "${minutes}m"
-        else -> "${seconds}d"
-    }
-}
-
-internal fun formatBytes(bytes: Long): String {
-    if (bytes <= 0L) return "0 KB"
-    val kb = bytes / 1024.0
-    val mb = kb / 1024.0
-    val gb = mb / 1024.0
-    return when {
-        gb >= 1.0 -> String.format(Locale.US, "%.2f GB", gb)
-        mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
-        else -> String.format(Locale.US, "%.0f KB", kb)
-    }
 }

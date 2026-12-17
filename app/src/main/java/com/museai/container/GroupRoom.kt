@@ -16,16 +16,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 internal data class RoomMember(
     val account: MuseAccount,
@@ -41,36 +42,49 @@ internal data class PendingGroupAttachment(
     val sizeBytes: Long
 )
 
+/** Token-saver output caps. Default Chuẩn 400 từ. */
+internal enum class GroupOutputMode(val label: String, val maxWords: Int) {
+    NHANH("Nhanh", 200),
+    CHUAN("Chuẩn", 400),
+    SAU("Sâu", 800)
+}
+
+/**
+ * Group Room LOCAL: phòng, lịch sử và log nằm trên máy, không server.
+ * Token-saver mặc định: gọi 1 ghế, không relay tự động, prompt vỏ gọn,
+ * không gửi lịch sử phòng, khóa tool trừ khi người dùng bật cho lượt gửi.
+ */
 internal class GroupRoom(
+    context: Context,
     private val scope: CoroutineScope,
-    private val spaceClient: CloudflareSpaceClient,
-    private val webBridge: SpaceWebViewBridge? = null,
+    private val webBridge: GroupWebViewBridge? = null,
     private val onAccountTurnFinished: (String) -> Unit = {}
 ) {
-    var config by mutableStateOf(spaceClient.loadConfig())
-        private set
+    private val store = LocalGroupStore(context)
+    private val snapshot = store.load()
+    private val nextId = AtomicLong(snapshot.nextId)
+
     var members by mutableStateOf<List<RoomMember>>(emptyList())
         private set
-    var messages by mutableStateOf<List<SpaceMessage>>(emptyList())
+    var messages by mutableStateOf(snapshot.messages)
+        private set
+    var sessionLogs by mutableStateOf(snapshot.logs)
         private set
     var draft by mutableStateOf("")
     var selectedIds by mutableStateOf<Set<String>>(emptySet())
     var pendingAttachments by mutableStateOf<List<PendingGroupAttachment>>(emptyList())
         private set
-    var replyingTo by mutableStateOf<SpaceMessage?>(null)
+    var replyingTo by mutableStateOf<GroupMessage?>(null)
         private set
 
-    var isTestingConnection by mutableStateOf(false)
-        private set
-    var connectionStatus by mutableStateOf<String?>(null)
-        private set
-    var isConnected by mutableStateOf(false)
-        private set
-    var isLoadingMessages by mutableStateOf(false)
-        private set
+    // Token-saver controls
+    var outputMode by mutableStateOf(GroupOutputMode.CHUAN)
+    var allowTools by mutableStateOf(false)
+    /** Tóm tắt Boss cho vòng phản biện (≤800 ký tự), thay cho lịch sử phòng. */
+    var bossSummary by mutableStateOf("")
+    var useBossSummary by mutableStateOf(false)
+
     var isSending by mutableStateOf(false)
-        private set
-    var isTranscribingVoice by mutableStateOf(false)
         private set
     var dispatchStatus by mutableStateOf<String?>(null)
         private set
@@ -79,13 +93,14 @@ internal class GroupRoom(
     var errorMessage by mutableStateOf<String?>(null)
         private set
 
-    private var pollingJob: Job? = null
     private val activeDispatchJobs = CopyOnWriteArrayList<Job>()
     private val accountMutexes = ConcurrentHashMap<String, Mutex>()
     private val activeTurnCounts = ConcurrentHashMap<String, AtomicInteger>()
     private val statusByAccount = ConcurrentHashMap<String, String>()
     private val suppressUnreadUntilMs = ConcurrentHashMap<String, Long>()
-    private var lastMessageId: Long = 0L
+    private val dispatchSemaphore = Semaphore(MAX_PARALLEL_DISPATCH)
+
+    val totalLoggedTurns: Int get() = sessionLogs.sumOf { it.accounts.size }
 
     fun isDispatchingAccount(accountId: String): Boolean = accountId in activeDispatchAccountIds
 
@@ -111,60 +126,6 @@ internal class GroupRoom(
         selectedIds = selectedIds.intersect(validIds)
     }
 
-    fun updateConfig(newConfig: SpaceConfig, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
-        cancelDispatch()
-        val saved = spaceClient.saveConfig(newConfig)
-        config = saved
-        messages = emptyList()
-        lastMessageId = 0L
-        errorMessage = null
-        if (!saved.isConfigured) {
-            isConnected = false
-            connectionStatus = "URL Cloudflare Worker belum diisi"
-            onResult(false, connectionStatus!!)
-            return
-        }
-        isTestingConnection = true
-        connectionStatus = "Menguji koneksi Space..."
-        scope.launch {
-            val res = spaceClient.testHealth(saved)
-            isTestingConnection = false
-            res.onSuccess { okMsg ->
-                isConnected = true
-                connectionStatus = okMsg
-                refreshNow()
-                onResult(true, okMsg)
-            }.onFailure { err ->
-                isConnected = false
-                val msg = err.localizedMessage ?: "Gagal terhubung ke Cloudflare Space"
-                connectionStatus = msg
-                onResult(false, msg)
-            }
-        }
-    }
-
-    fun createNewPrivateRoom(onResult: (Boolean, String) -> Unit = { _, _ -> }) {
-        val fresh = spaceClient.createFreshPrivateConfig(config.displayName)
-        updateConfig(fresh, onResult)
-    }
-
-    fun startPolling() {
-        if (!config.isConfigured) return
-        if (pollingJob?.isActive == true) return
-        pollingJob = scope.launch {
-            fetchIncremental(initial = messages.isEmpty())
-            while (isActive) {
-                delay(2500L)
-                fetchIncremental(initial = false)
-            }
-        }
-    }
-
-    fun stopPolling() {
-        pollingJob?.cancel()
-        pollingJob = null
-    }
-
     fun cancelDispatch() {
         activeDispatchJobs.forEach { it.cancel() }
         activeDispatchJobs.clear()
@@ -174,48 +135,8 @@ internal class GroupRoom(
         activeDispatchAccountIds = emptySet()
     }
 
-    fun refreshNow() {
-        if (!config.isConfigured) return
-        scope.launch {
-            lastMessageId = 0L
-            fetchIncremental(initial = true)
-        }
-    }
-
-    private suspend fun fetchIncremental(initial: Boolean) {
-        if (!config.isConfigured) return
-        if (initial) isLoadingMessages = true
-        val res = spaceClient.fetchMessages(config, afterId = if (initial) 0L else lastMessageId)
-        if (initial) isLoadingMessages = false
-        res.onSuccess { fetched ->
-            isConnected = true
-            if (errorMessage?.contains("memuat", ignoreCase = true) == true) {
-                errorMessage = null
-            }
-            if (initial) {
-                messages = fetched
-            } else if (fetched.isNotEmpty()) {
-                val existingIds = messages.map { it.id }.toHashSet()
-                val appended = fetched.filter { it.id !in existingIds }
-                if (appended.isNotEmpty()) {
-                    messages = (messages + appended).takeLast(200)
-                }
-            }
-            lastMessageId = messages.maxOfOrNull { it.id } ?: lastMessageId
-        }.onFailure { err ->
-            if (initial) {
-                isConnected = false
-                errorMessage = err.localizedMessage ?: "Gagal memuat pesan Space"
-            }
-        }
-    }
-
     fun toggleMember(accountId: String) {
-        selectedIds = if (accountId in selectedIds) {
-            selectedIds - accountId
-        } else {
-            selectedIds + accountId
-        }
+        selectedIds = if (accountId in selectedIds) selectedIds - accountId else selectedIds + accountId
     }
 
     fun insertMention(member: RoomMember) {
@@ -223,8 +144,7 @@ internal class GroupRoom(
         val current = draft
         draft = if (ACTIVE_MENTION_QUERY.containsMatchIn(current)) {
             ACTIVE_MENTION_QUERY.replace(current) { match ->
-                val leadingSpace = match.groupValues[1]
-                "$leadingSpace@${member.mention} "
+                "${match.groupValues[1]}@${member.mention} "
             }
         } else {
             val sep = if (current.isEmpty() || current.endsWith(" ")) "" else " "
@@ -248,12 +168,16 @@ internal class GroupRoom(
     }
 
     fun resolvedSelectedMembers(): List<RoomMember> {
-        val mentionedIds = extractMentionedMembers(
-            text = draft,
-            roster = members,
-            excludeAccountId = null
-        ).map { it.account.id }.toSet()
+        val mentionedIds = extractMentionedMembers(draft, members, excludeAccountId = null)
+            .map { it.account.id }.toSet()
         return members.filter { it.account.id in selectedIds || it.account.id in mentionedIds }
+    }
+
+    /** Mục tiêu gửi thật: ghế đã chọn, hoặc mặc định đúng 1 ghế đầu tiên đã đăng nhập. */
+    fun dispatchTargets(): List<RoomMember> {
+        val explicit = resolvedSelectedMembers()
+        if (explicit.isNotEmpty()) return explicit
+        return members.filter { it.hasSavedCookie }.take(1).ifEmpty { members.take(1) }
     }
 
     fun hasMessageBodyText(): Boolean {
@@ -277,29 +201,25 @@ internal class GroupRoom(
         val resolver = context.contentResolver
         for (uri in uris) {
             if (current.size >= MAX_GROUP_ATTACHMENTS) {
-                warning = "Maksimal $MAX_GROUP_ATTACHMENTS lampiran per pesan."
+                warning = "Tối đa $MAX_GROUP_ATTACHMENTS file đính kèm mỗi tin."
                 break
             }
             if (current.any { it.uri == uri }) continue
-            var name = "lampiran_${System.currentTimeMillis()}"
+            var name = "file_${System.currentTimeMillis()}"
             var size = -1L
             runCatching {
                 resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
                     ?.use { cursor ->
                         if (cursor.moveToFirst()) {
                             val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                            if (nameIdx >= 0) {
-                                cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { name = it }
-                            }
+                            if (nameIdx >= 0) cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }?.let { name = it }
                             val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                                size = cursor.getLong(sizeIdx)
-                            }
+                            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx)
                         }
                     }
             }
             if (size > MAX_ATTACHMENT_BYTES) {
-                warning = "Ukuran file maksimal 6 MB per lampiran ($name terlalu besar)."
+                warning = "File tối đa 6 MB ($name quá lớn)."
                 continue
             }
             val mime = resolver.getType(uri)?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
@@ -321,59 +241,14 @@ internal class GroupRoom(
         pendingAttachments = pendingAttachments.filterNot { it.id == id }
     }
 
-    fun appendDictatedText(spoken: String) {
-        val clean = spoken.trim()
-        if (clean.isEmpty()) return
-        val current = draft
-        val sep = if (current.isEmpty() || current.endsWith(" ") || current.endsWith("\n")) "" else " "
-        draft = "$current$sep$clean"
-    }
-
-    fun transcribeRecordedAudio(
-        audioBytes: ByteArray,
-        onFinished: (errorMsg: String?) -> Unit = {}
-    ) {
-        if (isTranscribingVoice) return
-        if (audioBytes.size < 512) {
-            onFinished("Rekaman terlalu pendek. Tahan atau bicara sedikit lebih lama.")
-            return
-        }
-        isTranscribingVoice = true
-        errorMessage = null
-        val activeConfig = config
-        scope.launch {
-            val base64 = withContext(Dispatchers.IO) {
-                Base64.encodeToString(audioBytes, Base64.NO_WRAP)
-            }
-            val result = spaceClient.transcribeAudio(activeConfig, base64, language = "id")
-            isTranscribingVoice = false
-            result.onSuccess { text ->
-                if (text.isNotBlank()) {
-                    appendDictatedText(text)
-                    onFinished(null)
-                } else {
-                    onFinished("Suara tidak terdengar jelas, coba ulangi.")
-                }
-            }.onFailure { err ->
-                onFinished(err.localizedMessage ?: "Gagal mengubah suara menjadi teks.")
-            }
-        }
-    }
-
-    fun agentPromptFor(member: RoomMember): String =
-        spaceClient.buildAgentInstructionPrompt(config, member)
-
-    fun startReplyTo(message: SpaceMessage): RoomMember? {
+    fun startReplyTo(message: GroupMessage): RoomMember? {
         replyingTo = message
         val matched = findMemberForMessage(message)
-        if (matched != null) {
-            selectedIds = selectedIds + matched.account.id
-        }
+        if (matched != null) selectedIds = selectedIds + matched.account.id
         return matched
     }
 
-    fun tagMemberOnlyFromMessage(message: SpaceMessage): RoomMember? {
-        // Swipe right: tag account only without quoting the message
+    fun tagMemberOnlyFromMessage(message: GroupMessage): RoomMember? {
         replyingTo = null
         val matched = findMemberForMessage(message)
         if (matched != null) {
@@ -391,7 +266,7 @@ internal class GroupRoom(
         return null
     }
 
-    private fun findMemberForMessage(message: SpaceMessage): RoomMember? {
+    private fun findMemberForMessage(message: GroupMessage): RoomMember? {
         if (message.role == "agent") {
             return members.firstOrNull {
                 it.account.label.equals(message.sender, ignoreCase = true) ||
@@ -405,24 +280,15 @@ internal class GroupRoom(
         return null
     }
 
-    fun deleteMessage(message: SpaceMessage) {
-        if (!config.isConfigured) return
-        if (replyingTo?.id == message.id) {
-            replyingTo = null
-        }
+    fun deleteMessage(message: GroupMessage) {
+        if (replyingTo?.id == message.id) replyingTo = null
         messages = messages.filterNot { it.id == message.id }
-        val activeConfig = config
-        scope.launch {
-            spaceClient.deleteMessage(activeConfig, message.id).onFailure { err ->
-                errorMessage = err.localizedMessage ?: "Gagal menghapus pesan"
-                refreshNow()
-            }
-        }
+        persist()
     }
 
-    fun resendMessageToAgents(message: SpaceMessage) {
-        if (!config.isConfigured || webBridge == null) return
-        val mentionedMembers = if (message.mentions.isNotEmpty()) {
+    fun resendMessageToAgents(message: GroupMessage) {
+        if (webBridge == null) return
+        val mentioned = if (message.mentions.isNotEmpty()) {
             val lowerSet = message.mentions.map { compactMentionKey(it) }.toSet()
             members.filter {
                 compactMentionKey(it.mention) in lowerSet ||
@@ -431,21 +297,13 @@ internal class GroupRoom(
         } else {
             extractMentionedMembers(message.text, members, excludeAccountId = null)
         }
-        val targets = mentionedMembers.ifEmpty {
-            members.filter { it.hasSavedCookie }.take(6).ifEmpty { members.take(1) }
+        // Tiết kiệm token: gửi lại chỉ tới ghế được tag, không tag thì 1 ghế.
+        val targets = mentioned.ifEmpty {
+            members.filter { it.hasSavedCookie }.take(1).ifEmpty { members.take(1) }
         }
         if (targets.isEmpty()) return
         errorMessage = null
-        launchParallelAgentRelay(
-            activeConfig = config,
-            targets = targets,
-            roster = members,
-            latestUserText = message.text,
-            replyTo = null,
-            fromSender = null,
-            relayDepth = 0,
-            afterMessageId = message.id
-        )
+        launchDispatch(targets, message.text, replyTo = null, attachments = emptyList())
     }
 
     fun clearReplyTarget() {
@@ -453,18 +311,12 @@ internal class GroupRoom(
     }
 
     fun clearHistory() {
-        if (!config.isConfigured || isSending) return
+        if (isSending) return
         cancelDispatch()
         replyingTo = null
-        scope.launch {
-            spaceClient.clearRoom(config).onSuccess {
-                messages = emptyList()
-                lastMessageId = 0L
-                errorMessage = null
-            }.onFailure { err ->
-                errorMessage = err.localizedMessage ?: "Gagal membersihkan room"
-            }
-        }
+        messages = emptyList()
+        errorMessage = null
+        persist()
     }
 
     fun invalidate(accountId: String) {
@@ -476,49 +328,30 @@ internal class GroupRoom(
         selectedIds = selectedIds - accountId
     }
 
-    fun send(context: Context): String? {
-        if (!config.isConfigured) return "Atur URL Cloudflare Space terlebih dahulu."
-        if (isSending) return "Sedang mengirim pesan..."
-
+    /**
+     * Gửi tin. Nếu đích >1 ghế mà [confirmedMulti] chưa bật, trả về
+     * [CONFIRM_MULTI] để UI hiện hộp xác nhận "phiên này = N lượt".
+     */
+    fun send(context: Context, confirmedMulti: Boolean = false): String? {
+        if (isSending) return "Đang gửi..."
         val rawInput = draft.trim()
         val attachedItems = pendingAttachments.toList()
-        if (rawInput.isEmpty() && attachedItems.isEmpty()) return "Tulis pesan atau lampirkan file terlebih dahulu."
-
-        val explicitRecipients = resolvedSelectedMembers()
-        val dispatchTargets = if (explicitRecipients.isNotEmpty()) {
-            explicitRecipients
-        } else {
-            members.filter { it.hasSavedCookie }.take(6).ifEmpty { members.take(1) }
+        if (rawInput.isEmpty() && attachedItems.isEmpty()) {
+            return "Viết tin nhắn hoặc đính kèm file trước."
         }
+        val targets = dispatchTargets()
+        if (targets.isEmpty()) return "Chưa có tài khoản nào. Thêm tài khoản trước."
+        if (targets.size > 1 && !confirmedMulti) return CONFIRM_MULTI
 
         val replyTarget = replyingTo
-        val mentionHandles = explicitRecipients.map { it.mention }
         val effectiveInput = rawInput.ifEmpty {
-            if (attachedItems.size == 1) "Tolong periksa file lampiran ini." else "Tolong periksa ${attachedItems.size} file lampiran ini."
+            if (attachedItems.size == 1) "Xem file đính kèm này." else "Xem ${attachedItems.size} file đính kèm này."
         }
-        val bodyText = buildString {
-            val missingPrefix = explicitRecipients
-                .filter { member -> !effectiveInput.contains("@${member.mention}", ignoreCase = true) }
-                .joinToString(" ") { "@${it.mention}" }
-            if (missingPrefix.isNotEmpty()) {
-                append(missingPrefix)
-                append(" ")
-            }
-            append(effectiveInput)
+        val attachmentLines = attachedItems.joinToString("\n") { item ->
+            val sizeLabel = formatAttachmentSize(item.sizeBytes)
+            if (sizeLabel.isNotEmpty()) "📎 ${item.fileName} ($sizeLabel)" else "📎 ${item.fileName}"
         }
-        val attachmentBadgeLines = if (attachedItems.isNotEmpty()) {
-            attachedItems.joinToString("\n") { item ->
-                val sizeLabel = formatAttachmentSize(item.sizeBytes)
-                if (sizeLabel.isNotEmpty()) "📎 ${item.fileName} ($sizeLabel)" else "📎 ${item.fileName}"
-            }
-        } else {
-            ""
-        }
-        val displayBody = if (attachmentBadgeLines.isNotEmpty()) {
-            "$bodyText\n$attachmentBadgeLines"
-        } else {
-            bodyText
-        }
+        val displayBody = if (attachmentLines.isNotEmpty()) "$effectiveInput\n$attachmentLines" else effectiveInput
         val formattedText = if (replyTarget != null) {
             val snippet = replyTarget.text.replace('\n', ' ').trim().take(90)
             "↩ ${replyTarget.sender}: \"$snippet\"\n$displayBody"
@@ -532,64 +365,67 @@ internal class GroupRoom(
         selectedIds = emptySet()
         pendingAttachments = emptyList()
         replyingTo = null
-
-        val activeConfig = config
-        val currentRoster = members
         val appContext = context.applicationContext
 
         scope.launch {
-            val localPayloads = if (attachedItems.isNotEmpty()) {
-                withContext(Dispatchers.IO) {
-                    readAttachmentPayloads(appContext, attachedItems)
-                }
+            val payloads = if (attachedItems.isNotEmpty()) {
+                withContext(Dispatchers.IO) { readAttachmentPayloads(appContext, attachedItems) }
             } else {
                 emptyList()
             }
-            if (attachedItems.isNotEmpty() && localPayloads.isEmpty()) {
-                isSending = false
+            isSending = false
+            if (attachedItems.isNotEmpty() && payloads.isEmpty()) {
                 draft = rawInput
                 pendingAttachments = attachedItems
                 replyingTo = replyTarget
-                errorMessage = "Gagal membaca file lampiran (pastikan ukuran <= 6 MB)."
+                errorMessage = "Không đọc được file đính kèm (tối đa 6 MB)."
                 return@launch
             }
-
-            val res = spaceClient.postMessage(
-                config = activeConfig,
-                sender = activeConfig.displayName,
-                text = formattedText,
-                mentions = mentionHandles,
-                role = "user"
+            appendMessage(
+                GroupMessage(
+                    id = nextId.getAndIncrement(),
+                    sender = "Phúc",
+                    role = "user",
+                    text = formattedText,
+                    mentions = targets.map { it.mention },
+                    createdAt = System.currentTimeMillis()
+                )
             )
-            isSending = false
-            res.onSuccess { created ->
-                if (messages.none { it.id == created.id }) {
-                    messages = (messages + created).takeLast(200)
-                }
-                lastMessageId = maxOf(lastMessageId, created.id)
-                isConnected = true
-
-                if (webBridge != null && dispatchTargets.isNotEmpty()) {
-                    launchParallelAgentRelay(
-                        activeConfig = activeConfig,
-                        targets = dispatchTargets,
-                        roster = currentRoster,
-                        latestUserText = bodyText,
-                        replyTo = replyTarget,
-                        fromSender = null,
-                        relayDepth = 0,
-                        afterMessageId = created.id,
-                        attachments = localPayloads
-                    )
-                }
-            }.onFailure { err ->
-                draft = rawInput
-                pendingAttachments = attachedItems
-                replyingTo = replyTarget
-                errorMessage = err.localizedMessage ?: "Gagal mengirim pesan ke Space"
+            if (webBridge != null) {
+                launchDispatch(targets, effectiveInput, replyTarget, payloads)
             }
         }
         return null
+    }
+
+    private fun appendMessage(message: GroupMessage) {
+        messages = (messages + message).takeLast(200)
+        persist()
+    }
+
+    private fun persist() {
+        val msgs = messages
+        val logs = sessionLogs
+        val next = nextId.get()
+        scope.launch(Dispatchers.IO) { store.save(msgs, logs, next) }
+    }
+
+    /** Prompt vỏ gọn (<300 ký tự ngoài đề/tóm tắt): vai + đề + trần từ + khóa tool. */
+    private fun buildPrompt(member: RoomMember, taskText: String, replyTo: GroupMessage?): String {
+        val summary = if (useBossSummary) bossSummary.trim().take(800) else ""
+        return buildString {
+            append("[Council][${member.account.label}] ")
+            if (summary.isNotEmpty()) append("Tóm tắt Boss: $summary\n")
+            if (replyTo != null && summary.isEmpty()) {
+                append("Bối cảnh: ${replyTo.sender}: ${replyTo.text.replace('\n', ' ').trim().take(240)}\n")
+            }
+            append("Đề: $taskText\n")
+            append("Trả lời ≤${outputMode.maxWords} từ: Verdict / ý chính / rủi ro. Không lặp đề, không kể quy trình. ")
+            append(
+                if (allowTools) "Được dùng tool khi thật cần."
+                else "Chỉ phân tích trên đề, không browse/file/tool."
+            )
+        }
     }
 
     private fun publishAggregateStatus() {
@@ -601,146 +437,82 @@ internal class GroupRoom(
         val activeMembers = members.filter { it.account.id in activeIds }
         dispatchStatus = when (activeMembers.size) {
             0 -> null
-            1 -> {
-                val only = activeMembers.first()
-                statusByAccount[only.account.id] ?: "${only.account.label} sedang menjawab..."
-            }
-            else -> {
-                val names = activeMembers.joinToString(", ") { it.account.label }
-                "Berjalan paralel (${activeMembers.size} akun): $names"
-            }
+            1 -> statusByAccount[activeMembers.first().account.id]
+                ?: "${activeMembers.first().account.label} đang trả lời..."
+            else -> "Đang chạy (${activeMembers.size} ghế): " +
+                activeMembers.joinToString(", ") { it.account.label }
         }
     }
 
-    private fun launchParallelAgentRelay(
-        activeConfig: SpaceConfig,
+    private fun launchDispatch(
         targets: List<RoomMember>,
-        roster: List<RoomMember>,
-        latestUserText: String,
-        replyTo: SpaceMessage?,
-        fromSender: String? = null,
-        relayDepth: Int = 0,
-        afterMessageId: Long,
-        attachments: List<LocalAttachmentPayload> = emptyList()
+        taskText: String,
+        replyTo: GroupMessage?,
+        attachments: List<LocalAttachmentPayload>
     ) {
         val bridge = webBridge ?: return
+        val modeAtSend = outputMode
+        val toolsAtSend = allowTools
         val job = scope.launch {
             val failures = mutableListOf<String>()
-            val readyTargets = mutableListOf<RoomMember>()
-
-            for (member in targets) {
+            val ready = targets.filter { member ->
                 if (!member.hasSavedCookie) {
-                    failures.add("${member.account.label} belum login di muse.ai")
+                    failures.add("${member.account.label} chưa đăng nhập muse.ai")
+                    false
                 } else {
-                    readyTargets.add(member)
+                    true
                 }
             }
-
-            if (readyTargets.isEmpty()) {
+            if (ready.isEmpty()) {
                 if (failures.isNotEmpty()) errorMessage = failures.distinct().joinToString(" | ")
                 return@launch
             }
-
-            val snapshotMessages = messages.toList()
-            val baselineIdForTurn = lastMessageId.coerceAtLeast(afterMessageId)
-            readyTargets.forEach { member ->
+            ready.forEach { member ->
                 activeTurnCounts.computeIfAbsent(member.account.id) { AtomicInteger(0) }.incrementAndGet()
-                val initialStatus = if (!fromSender.isNullOrBlank()) {
-                    "Estafet $fromSender -> ${member.account.label}..."
-                } else {
-                    "Bangun..."
-                }
-                statusByAccount[member.account.id] = initialStatus
+                statusByAccount[member.account.id] = "Đang gọi ${member.account.label}..."
             }
             publishAggregateStatus()
 
+            var promptCharsTotal = 0
+            var replyCharsTotal = 0
             try {
                 coroutineScope {
-                    readyTargets.map { member ->
+                    ready.map { member ->
                         async(Dispatchers.Default) {
+                            val prompt = buildPrompt(member, taskText, replyTo)
+                            synchronized(this@GroupRoom) { promptCharsTotal += prompt.length }
                             val mutex = accountMutexes.computeIfAbsent(member.account.id) { Mutex() }
                             try {
-                                mutex.withLock {
-                                    val turnResult = bridge.dispatchTurn(
-                                        member = member,
-                                        roomName = activeConfig.normalizedRoom,
-                                        allMembers = roster,
-                                        recentMessages = snapshotMessages,
-                                        latestUserText = latestUserText,
-                                        replyTo = replyTo,
-                                        fromSender = fromSender,
-                                        relayDepth = relayDepth,
-                                        attachments = attachments,
-                                        onProgress = { status ->
-                                            val labeledStatus = if (!fromSender.isNullOrBlank()) {
-                                                "Estafet: $status"
-                                            } else {
-                                                status
+                                dispatchSemaphore.withPermit {
+                                    mutex.withLock {
+                                        val result = bridge.dispatchTurn(
+                                            member = member,
+                                            prompt = prompt,
+                                            markerText = taskText,
+                                            attachments = attachments,
+                                            onProgress = { status ->
+                                                statusByAccount[member.account.id] = status
+                                                scope.launch(Dispatchers.Main) { publishAggregateStatus() }
                                             }
-                                            statusByAccount[member.account.id] = labeledStatus
-                                            scope.launch(Dispatchers.Main) { publishAggregateStatus() }
-                                        }
-                                    )
-
-                                    withContext(Dispatchers.Main) {
-                                        turnResult.onSuccess { replyText ->
-                                            fetchIncremental(initial = false)
-                                            val estafetTargets = extractMentionedMembers(
-                                                text = replyText,
-                                                roster = roster,
-                                                excludeAccountId = member.account.id
-                                            )
-                                            val existingPosted = messages.lastOrNull {
-                                                it.id > baselineIdForTurn &&
-                                                    it.role == "agent" &&
-                                                    it.sender.equals(member.account.label, ignoreCase = true)
-                                            }
-                                            var publishedReply: SpaceMessage? = existingPosted
-                                            if (existingPosted == null) {
-                                                spaceClient.postMessage(
-                                                    config = activeConfig,
-                                                    sender = member.account.label,
-                                                    text = replyText,
-                                                    mentions = estafetTargets.map { it.mention },
-                                                    role = "agent"
-                                                ).onSuccess { savedReply ->
-                                                    publishedReply = savedReply
-                                                    if (messages.none { it.id == savedReply.id }) {
-                                                        messages = (messages + savedReply).takeLast(200)
-                                                    }
-                                                    lastMessageId = maxOf(lastMessageId, savedReply.id)
-                                                }.onFailure { err ->
-                                                    val clean = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "gagal simpan ke Space"
-                                                    failures.add(
-                                                        if (clean.contains("DNS") || clean.contains("koneksi", ignoreCase = true) || clean.contains("jaringan", ignoreCase = true)) {
-                                                            clean
-                                                        } else {
-                                                            "${member.account.label}: $clean"
-                                                        }
+                                        )
+                                        withContext(Dispatchers.Main) {
+                                            result.onSuccess { replyText ->
+                                                synchronized(this@GroupRoom) { replyCharsTotal += replyText.length }
+                                                // Không relay: @mention trong câu trả lời không tự gọi ghế khác.
+                                                appendMessage(
+                                                    GroupMessage(
+                                                        id = nextId.getAndIncrement(),
+                                                        sender = member.account.label,
+                                                        role = "agent",
+                                                        text = replyText,
+                                                        mentions = emptyList(),
+                                                        createdAt = System.currentTimeMillis()
                                                     )
-                                                }
-                                            }
-
-                                            // Automatic agent-to-agent estafet when this agent tags another Muse account
-                                            val savedMsg = publishedReply
-                                            if (savedMsg != null &&
-                                                estafetTargets.isNotEmpty() &&
-                                                relayDepth < MAX_AGENT_RELAY_DEPTH
-                                            ) {
-                                                launchParallelAgentRelay(
-                                                    activeConfig = activeConfig,
-                                                    targets = estafetTargets,
-                                                    roster = roster,
-                                                    latestUserText = replyText,
-                                                    replyTo = savedMsg,
-                                                    fromSender = member.account.label,
-                                                    relayDepth = relayDepth + 1,
-                                                    afterMessageId = savedMsg.id
                                                 )
+                                            }.onFailure { err ->
+                                                if (err is CancellationException) throw err
+                                                failures.add(err.localizedMessage ?: "${member.account.label} không trả lời được")
                                             }
-                                        }.onFailure { err ->
-                                            if (err is CancellationException) throw err
-                                            failures.add(err.localizedMessage ?: "${member.account.label} gagal menjawab")
                                         }
                                     }
                                 }
@@ -763,6 +535,15 @@ internal class GroupRoom(
                 publishAggregateStatus()
             }
 
+            sessionLogs = (sessionLogs + GroupSessionLog(
+                atEpochMs = System.currentTimeMillis(),
+                accounts = ready.map { it.account.label },
+                promptChars = promptCharsTotal,
+                replyChars = replyCharsTotal,
+                modeLabel = modeAtSend.label,
+                toolsAllowed = toolsAtSend
+            )).takeLast(100)
+            persist()
             if (failures.isNotEmpty()) {
                 errorMessage = failures.distinct().joinToString(" | ")
             }
@@ -770,9 +551,13 @@ internal class GroupRoom(
         activeDispatchJobs.add(job)
         job.invokeOnCompletion { activeDispatchJobs.remove(job) }
     }
+
+    companion object {
+        const val CONFIRM_MULTI = "__CONFIRM_MULTI__"
+        private const val MAX_PARALLEL_DISPATCH = 2
+    }
 }
 
-private const val MAX_AGENT_RELAY_DEPTH = 4
 private const val MAX_GROUP_ATTACHMENTS = 3
 private const val MAX_ATTACHMENT_BYTES = 6L * 1024L * 1024L
 private val ROOM_MENTION = Regex("(?<![\\p{L}\\p{N}_@])@([a-zA-Z0-9_-]+)")
@@ -831,15 +616,11 @@ private fun extractMentionedMembers(
         .map { compactMentionKey(it.groupValues[1]) }
         .filter { it.isNotEmpty() }
         .toSet()
-
     return roster.filter { candidate ->
         if (excludeAccountId != null && candidate.account.id == excludeAccountId) return@filter false
         val mentionKey = compactMentionKey(candidate.mention)
         val labelKey = compactMentionKey(candidate.account.label)
-        val matchedHandle = mentionKey in handleKeys || (labelKey.isNotEmpty() && labelKey in handleKeys)
-        if (matchedHandle) return@filter true
-
-        // Also match spaced @Account Label mentions (e.g. "@Muse 1" or "@Konten Kreator")
+        if (mentionKey in handleKeys || (labelKey.isNotEmpty() && labelKey in handleKeys)) return@filter true
         val labelPattern = Regex(
             "(?<![\\p{L}\\p{N}_@])@${Regex.escape(candidate.account.label.trim())}(?![\\p{L}\\p{N}_])",
             RegexOption.IGNORE_CASE
