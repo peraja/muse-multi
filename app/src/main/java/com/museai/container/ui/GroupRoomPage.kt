@@ -834,7 +834,7 @@ private fun PendingAttachmentChip(
                 Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Hapus lampiran",
+                        contentDescription = "Xóa tệp đính kèm",
                         tint = MuseColors.TextMuted,
                         modifier = Modifier.size(14.dp)
                     )
@@ -914,7 +914,7 @@ private fun SwipeableReplyMessageItem(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.AlternateEmail,
-                        contentDescription = "Tag nama akun",
+                        contentDescription = "Gắn thẻ tên tài khoản",
                         tint = if (rightProgress >= 1f) Color.White else MuseColors.Accent,
                         modifier = Modifier.size(18.dp)
                     )
@@ -936,7 +936,7 @@ private fun SwipeableReplyMessageItem(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Reply,
-                        contentDescription = "Balas pesan ini",
+                        contentDescription = "Trả lời tin nhắn này",
                         tint = if (leftProgress >= 1f) Color.White else MuseColors.Accent,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1027,7 +1027,7 @@ private fun GroupMessageBubble(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Aksi pesan",
+                                    contentDescription = "Tùy chọn tin nhắn",
                                     tint = Color.White.copy(alpha = 0.88f),
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1126,7 +1126,7 @@ private fun GroupMessageBubble(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.MoreVert,
-                                    contentDescription = "Aksi pesan",
+                                    contentDescription = "Tùy chọn tin nhắn",
                                     tint = MuseColors.TextSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1178,7 +1178,7 @@ private fun MessageActionDropdown(
         containerColor = MuseColors.SurfaceWhite
     ) {
         DropdownMenuItem(
-            text = { Text("Balas", color = MuseColors.TextPrimary) },
+            text = { Text("Trả lời", color = MuseColors.TextPrimary) },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Reply,
@@ -1191,7 +1191,7 @@ private fun MessageActionDropdown(
         )
         if (onResend != null) {
             DropdownMenuItem(
-                text = { Text("Kirim ulang ke Muse", color = MuseColors.TextPrimary) },
+                text = { Text("Gửi lại cho Muse", color = MuseColors.TextPrimary) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Replay,
@@ -1204,7 +1204,7 @@ private fun MessageActionDropdown(
             )
         }
         DropdownMenuItem(
-            text = { Text("Hapus", color = MuseColors.StatusDanger) },
+            text = { Text("Xóa", color = MuseColors.StatusDanger) },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
@@ -1245,7 +1245,7 @@ private fun SelectedRecipientChip(
             )
             Icon(
                 imageVector = Icons.Rounded.Close,
-                contentDescription = "Hapus ${member.account.label}",
+                contentDescription = "Xóa ${member.account.label}",
                 tint = MuseColors.AccentText,
                 modifier = Modifier.size(13.dp)
             )

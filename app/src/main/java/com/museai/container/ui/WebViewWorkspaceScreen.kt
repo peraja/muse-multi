@@ -124,7 +124,7 @@ fun WebViewWorkspaceScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Home,
-                        contentDescription = "Kembali ke Home",
+                        contentDescription = "Quay lại trang chủ",
                         tint = MuseColors.WorkspaceTextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -170,7 +170,7 @@ fun WebViewWorkspaceScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.MarkChatUnread,
-                                        contentDescription = "$otherUnreadCount pesan baru di akun lain",
+                                        contentDescription = "$otherUnreadCount tin nhắn mới ở tài khoản khác",
                                         tint = androidx.compose.ui.graphics.Color.White,
                                         modifier = Modifier.size(12.dp)
                                     )
@@ -193,7 +193,7 @@ fun WebViewWorkspaceScreen(
                         }
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Ganti akun",
+                            contentDescription = "Đổi tài khoản",
                             tint = MuseColors.WorkspaceTextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -220,7 +220,7 @@ fun WebViewWorkspaceScreen(
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Rounded.Groups,
-                                            contentDescription = "Sesi Grup",
+                                            contentDescription = "Phiên nhóm",
                                             tint = MuseColors.Accent,
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -228,12 +228,12 @@ fun WebViewWorkspaceScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Sesi Grup",
+                                        text = "Phiên nhóm",
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                         color = MuseColors.Accent
                                     )
                                     Text(
-                                        text = "Masuk ke grup chat",
+                                        text = "Vào trò chuyện nhóm",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MuseColors.WorkspaceTextSecondary
                                     )
@@ -261,13 +261,13 @@ fun WebViewWorkspaceScreen(
                                     AccountAvatar(account = account, size = 28.dp)
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (isCurrent) "${account.label} (Aktif)" else account.label,
+                                            text = if (isCurrent) "${account.label} (Đang hoạt động)" else account.label,
                                             style = MaterialTheme.typography.labelLarge,
                                             color = if (isCurrent) MuseColors.Accent else MuseColors.WorkspaceTextPrimary
                                         )
                                         account.usageQuota?.weeklyUsedPercent?.let { used ->
                                             Text(
-                                                text = "Sisa weekly ${(100 - used).coerceIn(0, 100)}%",
+                                                text = "Hạn mức tuần còn ${(100 - used).coerceIn(0, 100)}%",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MuseColors.WorkspaceTextSecondary
                                             )
@@ -285,7 +285,7 @@ fun WebViewWorkspaceScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.MarkChatUnread,
-                                                    contentDescription = "Pesan baru",
+                                                    contentDescription = "Tin nhắn mới",
                                                     tint = androidx.compose.ui.graphics.Color.White,
                                                     modifier = Modifier.size(11.dp)
                                                 )
@@ -317,7 +317,7 @@ fun WebViewWorkspaceScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.QueryStats,
-                    contentDescription = "Sinkronkan kuota Muse",
+                    contentDescription = "Đồng bộ hạn mức Muse",
                     tint = MuseColors.Accent,
                     modifier = Modifier.size(20.dp)
                 )
@@ -330,7 +330,7 @@ fun WebViewWorkspaceScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Muat ulang halaman",
+                    contentDescription = "Tải lại trang",
                     tint = MuseColors.WorkspaceTextPrimary,
                     modifier = Modifier.size(20.dp)
                 )
@@ -344,7 +344,7 @@ fun WebViewWorkspaceScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Pintasan Muse",
+                        contentDescription = "Lối tắt Muse",
                         tint = MuseColors.WorkspaceTextSecondary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -356,7 +356,7 @@ fun WebViewWorkspaceScreen(
                     containerColor = MuseColors.SurfaceElevated
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Kembali ke Chat Muse", color = MuseColors.Accent) },
+                        text = { Text("Quay lại trò chuyện Muse", color = MuseColors.Accent) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.ChatBubbleOutline,

@@ -52,13 +52,13 @@ fun SessionsPage(
     ) {
         item(key = "sessions_header", contentType = "header") {
             LightPageHeader(
-                title = "Sesi & RAM",
+                title = "Phiên & RAM",
                 onRefresh = onRefreshTelemetry,
                 onAddClick = onAddAccountClick
             )
         }
 
-        // Compact RAM summary + Bebaskan action
+        // Compact RAM summary + free action
         item(key = "ram_summary", contentType = "summary") {
             Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                 EditorialCard(
@@ -78,12 +78,12 @@ fun SessionsPage(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = "${warmAccounts.size} Tab di RAM",
+                                text = "${warmAccounts.size} thẻ trong RAM",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MuseColors.TextPrimary
                             )
                             Text(
-                                text = "Heap ${telemetry.appHeapUsedMb}/${telemetry.appHeapMaxMb} MB • ${cookieAccounts.size} cookie tersimpan",
+                                text = "Heap ${telemetry.appHeapUsedMb}/${telemetry.appHeapMaxMb} MB • ${cookieAccounts.size} cookie đã lưu",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MuseColors.TextSecondary
                             )
@@ -96,7 +96,7 @@ fun SessionsPage(
                                 color = MuseColors.StatusDangerBg
                             ) {
                                 Text(
-                                    text = "Bebaskan",
+                                    text = "Giải phóng",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MuseColors.StatusDangerText,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
@@ -116,12 +116,12 @@ fun SessionsPage(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Tab Aktif",
+                    text = "Thẻ đang hoạt động",
                     style = MaterialTheme.typography.titleSmall,
                     color = MuseColors.TextPrimary
                 )
                 Text(
-                    text = "${warmAccounts.size} berjalan",
+                    text = "${warmAccounts.size} đang chạy",
                     style = MaterialTheme.typography.bodySmall,
                     color = MuseColors.TextMuted
                 )
@@ -137,7 +137,7 @@ fun SessionsPage(
                         borderColor = MuseColors.BorderSubtle
                     ) {
                         Text(
-                            text = "Belum ada tab WebView aktif di RAM.",
+                            text = "Chưa có thẻ WebView nào hoạt động trong RAM.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MuseColors.TextSecondary,
                             modifier = Modifier.padding(16.dp)
@@ -175,7 +175,7 @@ fun SessionsPage(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Durasi: ${formatCompactDuration(account.totalSessionSeconds)}",
+                                    text = "Thời lượng: ${formatCompactDuration(account.totalSessionSeconds)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MuseColors.TextSecondary
                                 )
@@ -187,7 +187,7 @@ fun SessionsPage(
                                 color = MuseColors.Accent
                             ) {
                                 Text(
-                                    text = "Buka",
+                                    text = "Mở",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
@@ -200,7 +200,7 @@ fun SessionsPage(
                                 color = MuseColors.StatusDangerBg
                             ) {
                                 Text(
-                                    text = "Tutup",
+                                    text = "Đóng",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MuseColors.StatusDangerText,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -220,12 +220,12 @@ fun SessionsPage(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Cookie Tersimpan",
+                    text = "Cookie đã lưu",
                     style = MaterialTheme.typography.titleSmall,
                     color = MuseColors.TextPrimary
                 )
                 Text(
-                    text = "${cookieAccounts.size}/${accounts.size} profil",
+                    text = "${cookieAccounts.size}/${accounts.size} hồ sơ",
                     style = MaterialTheme.typography.bodySmall,
                     color = MuseColors.TextMuted
                 )
@@ -241,7 +241,7 @@ fun SessionsPage(
                         borderColor = MuseColors.BorderSubtle
                     ) {
                         Text(
-                            text = "Belum ada profil yang menyimpan cookie login muse.ai.",
+                            text = "Chưa có hồ sơ nào lưu cookie đăng nhập muse.ai.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MuseColors.TextSecondary,
                             modifier = Modifier.padding(16.dp)
@@ -279,7 +279,7 @@ fun SessionsPage(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${account.openCount}x dibuka • ${account.lastOpenedText}",
+                                    text = "Đã mở ${account.openCount} lần • ${account.lastOpenedText}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MuseColors.TextSecondary,
                                     maxLines = 1,
@@ -293,7 +293,7 @@ fun SessionsPage(
                                 color = MuseColors.AccentSoft
                             ) {
                                 Text(
-                                    text = "Reset",
+                                    text = "Đặt lại",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MuseColors.AccentText,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)

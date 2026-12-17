@@ -63,7 +63,7 @@ fun SettingsPage(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "Pengaturan",
+                    text = "Cài đặt",
                     style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp),
                     color = MuseColors.TextPrimary
                 )
@@ -117,7 +117,7 @@ fun SettingsPage(
                             .padding(horizontal = 18.dp, vertical = 14.dp)
                     ) {
                         Text(
-                            text = "Preferensi",
+                            text = "Tùy chọn",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MuseColors.TextPrimary,
                             modifier = Modifier.padding(bottom = 8.dp)
@@ -125,8 +125,8 @@ fun SettingsPage(
 
                         SettingsToggleRow(
                             icon = Icons.Rounded.VolumeUp,
-                            title = "Bunyi Geser Kartu",
-                            subtitle = "Putar efek suara ringan saat menukar kartu akun",
+                            title = "Âm thanh vuốt thẻ",
+                            subtitle = "Phát âm thanh nhẹ khi đổi thẻ tài khoản",
                             checked = cardSoundEnabled,
                             onCheckedChange = onToggleCardSound
                         )
@@ -138,8 +138,8 @@ fun SettingsPage(
 
                         SettingsToggleRow(
                             icon = Icons.Rounded.MarkChatUnread,
-                            title = "Pantau Pesan Latar Belakang",
-                            subtitle = "Deteksi balasan baru pada tab RAM aktif untuk badge pesan",
+                            title = "Theo dõi tin nhắn nền",
+                            subtitle = "Phát hiện tin nhắn mới trên thẻ đang hoạt động trong RAM",
                             checked = backgroundMonitorEnabled,
                             onCheckedChange = onToggleBackgroundMonitor
                         )
@@ -184,12 +184,12 @@ fun SettingsPage(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Memori WebView",
+                                    text = "Bộ nhớ WebView",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MuseColors.TextPrimary
                                 )
                                 Text(
-                                    text = "$warmCount tab di RAM • ${formatBytes(profileStorageBytes)} data profil",
+                                    text = "$warmCount thẻ trong RAM • ${formatBytes(profileStorageBytes)} dữ liệu hồ sơ",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MuseColors.TextSecondary
                                 )
@@ -203,7 +203,7 @@ fun SettingsPage(
                             color = if (warmCount > 0) MuseColors.StatusDangerBg else MuseColors.SurfaceSoft
                         ) {
                             Text(
-                                text = "Bebaskan",
+                                text = "Giải phóng",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = if (warmCount > 0) MuseColors.StatusDangerText else MuseColors.TextMuted,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)

@@ -272,7 +272,7 @@ fun AccountAvatar(
         if (bitmap != null) {
             Image(
                 bitmap = bitmap,
-                contentDescription = "Avatar ${account.label}",
+                contentDescription = "Ảnh đại diện ${account.label}",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
@@ -291,7 +291,7 @@ fun AccountAvatar(
                 if (iconVector != null) {
                     Icon(
                         imageVector = iconVector,
-                        contentDescription = "Avatar ${account.label}",
+                        contentDescription = "Ảnh đại diện ${account.label}",
                         tint = account.accentColor,
                         modifier = Modifier.size(size * 0.48f)
                     )

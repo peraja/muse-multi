@@ -267,9 +267,9 @@ fun AccountSwitcherScreen(
 
     resettingAccount?.let { target ->
         ConfirmActionDialog(
-            title = "Reset Sesi Akun?",
-            message = "Cookie dan data lokal untuk \"${target.label}\" akan dibersihkan. Anda perlu login ulang ke muse.ai pada profil ini.",
-            confirmLabel = "Reset Sesi",
+            title = "Đặt lại phiên tài khoản?",
+            message = "Cookie và dữ liệu cục bộ của \"${target.label}\" sẽ bị xóa. Bạn cần đăng nhập lại vào muse.ai trên hồ sơ này.",
+            confirmLabel = "Đặt lại phiên",
             isDestructive = true,
             onDismiss = { resettingAccount = null },
             onConfirm = {
@@ -281,9 +281,9 @@ fun AccountSwitcherScreen(
 
     deletingAccount?.let { target ->
         ConfirmActionDialog(
-            title = "Hapus Profil Akun?",
-            message = "Profil \"${target.label}\" beserta seluruh data sesinya akan dihapus permanen dari perangkat ini.",
-            confirmLabel = "Hapus",
+            title = "Xóa hồ sơ tài khoản?",
+            message = "Hồ sơ \"${target.label}\" và toàn bộ dữ liệu phiên sẽ bị xóa vĩnh viễn khỏi thiết bị này.",
+            confirmLabel = "Xóa",
             isDestructive = true,
             onDismiss = { deletingAccount = null },
             onConfirm = {
@@ -376,7 +376,7 @@ private fun AccountsPage(
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_muse_mascots),
-                            contentDescription = "3 Maskot Muse Berjubah Perang",
+                            contentDescription = "3 linh vật Muse mặc áo choàng chiến binh",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .height(44.dp)
@@ -398,7 +398,7 @@ private fun AccountsPage(
                                 overflow = TextOverflow.Ellipsis
                             )
                             val statusLine = when {
-                                telemetry.isProbing -> "Memeriksa muse.ai..."
+                                telemetry.isProbing -> "Đang kiểm tra muse.ai..."
                                 telemetry.museOnline == true -> "Online • ${telemetry.museLatencyMs ?: 0} ms"
                                 telemetry.museOnline == false -> "muse.ai Offline"
                                 else -> "${accounts.size} kartu akun"
@@ -423,7 +423,7 @@ private fun AccountsPage(
                             Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Segarkan telemetri",
+                                    contentDescription = "Làm mới giám sát",
                                     tint = MuseColors.TextPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -438,7 +438,7 @@ private fun AccountsPage(
                             Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Tambah akun",
+                                    contentDescription = "Thêm tài khoản",
                                     tint = MuseColors.Accent,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -523,12 +523,12 @@ private fun AccountsPage(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "SEMUA KARTU (${filteredAccounts.size})",
+                        text = "TẤT CẢ THẺ (${filteredAccounts.size})",
                         style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.6.sp),
                         color = MuseColors.TextMuted
                     )
                     Text(
-                        text = "Geser kartu ke kiri atau kanan",
+                        text = "Vuốt thẻ sang trái hoặc phải",
                         style = MaterialTheme.typography.bodySmall,
                         color = MuseColors.TextMuted
                     )
@@ -815,7 +815,7 @@ private fun SwipeableAccountCardDeck(
                         Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.ChevronLeft,
-                                contentDescription = "Kartu sebelumnya",
+                                contentDescription = "Thẻ trước",
                                 tint = MuseColors.TextPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -830,7 +830,7 @@ private fun SwipeableAccountCardDeck(
                         Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = "Kartu berikutnya",
+                                contentDescription = "Thẻ tiếp theo",
                                 tint = MuseColors.TextPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -896,14 +896,14 @@ private fun WalletAccountCard(
     val weeklyRemainPct = quota?.weeklyUsedPercent?.let { (100 - it).coerceIn(0, 100) }
     val badgeText = when {
         account.unreadCount > 0 -> "${account.unreadCount} pesan baru"
-        account.sessionExpired -> "Login ulang"
-        isWarmInRam -> "RAM Aktif"
-        account.status == AccountStatus.ACTIVE -> "Siap"
-        else -> "Standby"
+        account.sessionExpired -> "Đăng nhập lại"
+        isWarmInRam -> "RAM hoạt động"
+        account.status == AccountStatus.ACTIVE -> "Sẵn sàng"
+        else -> "Chờ"
     }
     val rightSubtitle = when {
         !account.detectedName.isNullOrBlank() -> account.detectedName
-        quota?.weeklyResetText?.isNotBlank() == true -> "Reset ${quota.weeklyResetText}"
+        quota?.weeklyResetText?.isNotBlank() == true -> "Đặt lại ${quota.weeklyResetText}"
         else -> account.lastOpenedText
     }
 
@@ -1015,7 +1015,7 @@ private fun WalletAccountCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (weeklyRemainPct != null) "Weekly tersisa $weeklyRemainPct%" else "Ketuk kartu cek kuota",
+                                    text = if (weeklyRemainPct != null) "Hạn mức tuần còn $weeklyRemainPct%" else "Chạm thẻ để xem hạn mức",
                                     style = MaterialTheme.typography.labelMedium.copy(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
@@ -1123,7 +1123,7 @@ private fun WalletAccountCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Masuk Akun",
+                        text = "Mở tài khoản",
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -1152,22 +1152,22 @@ private fun AccountDetailsPanel(
     modifier: Modifier = Modifier
 ) {
     val weeklyRemaining = account.usageQuota?.weeklyUsedPercent?.let { used ->
-        "Sisa ${(100 - used).coerceIn(0, 100)}%"
+        "Còn ${(100 - used).coerceIn(0, 100)}%"
     } ?: "Belum sync"
     val additionalUsedPercent = account.usageQuota?.additionalUsedPercent
     val extraQuota = account.usageQuota?.additionalLeftText?.takeIf { it.isNotBlank() }
-        ?: additionalUsedPercent?.let { "Sisa ${(100 - it).coerceIn(0, 100)}%" }
+        ?: additionalUsedPercent?.let { "Còn ${(100 - it).coerceIn(0, 100)}%" }
         ?: "—"
     val activity = when {
         account.unreadCount > 0 -> "${account.unreadCount} pesan baru"
         account.pendingApprovalsCount > 0 -> "${account.pendingApprovalsCount} perlu ditinjau"
-        else -> "${account.openCount}x dibuka"
+        else -> "Đã mở ${account.openCount} lần"
     }
     val status = when {
-        account.sessionExpired -> "Sesi berakhir · masuk ulang diperlukan"
-        isWarmInRam -> "Sesi aktif di latar belakang"
-        account.status == AccountStatus.ACTIVE -> "Siap dibuka di Muse.ai"
-        else -> "Standby · belum aktif"
+        account.sessionExpired -> "Phiên hết hạn · cần đăng nhập lại"
+        isWarmInRam -> "Phiên hoạt động nền"
+        account.status == AccountStatus.ACTIVE -> "Sẵn sàng mở Muse.ai"
+        else -> "Đang chờ · chưa hoạt động"
     }
 
     EditorialCard(
@@ -1231,7 +1231,7 @@ private fun AccountDetailsPanel(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Masuk",
+                            text = "Mở",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = Color.White
                         )
@@ -1251,8 +1251,8 @@ private fun AccountDetailsPanel(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                AccountDetailCell("Weekly", weeklyRemaining, Modifier.weight(1f))
-                AccountDetailCell("Additional", extraQuota, Modifier.weight(1f))
+                AccountDetailCell("Tuần", weeklyRemaining, Modifier.weight(1f))
+                AccountDetailCell("Bổ sung", extraQuota, Modifier.weight(1f))
                 AccountDetailCell("Aktivitas", activity, Modifier.weight(1f))
             }
         }
@@ -1294,8 +1294,8 @@ private fun CompactMiniAccountTile(
 ) {
     val (gradStart, _) = cardGradientColors(account.accentId)
     val caption = account.usageQuota?.weeklyUsedPercent?.let { used ->
-        "Sisa ${(100 - used).coerceIn(0, 100)}%"
-    } ?: if (isWarmInRam) "RAM Aktif" else "${account.openCount}x"
+        "Còn ${(100 - used).coerceIn(0, 100)}%"
+    } ?: if (isWarmInRam) "RAM hoạt động" else "${account.openCount} lần"
 
     EditorialCard(
         onClick = onTileClick,
@@ -1357,7 +1357,7 @@ private fun CompactMiniAccountTile(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.NorthEast,
-                            contentDescription = "Masuk ${account.label}",
+                            contentDescription = "Mở tài khoản ${account.label}",
                             tint = if (isFrontCard) Color.White else MuseColors.TextPrimary,
                             modifier = Modifier.size(14.dp)
                         )
@@ -1437,7 +1437,7 @@ private fun AccountTokenPopupDialog(
                     )
                     Text(
                         text = account.detectedName?.takeIf { it.isNotBlank() }
-                            ?: "${account.openCount}x dibuka • ${formatCompactDuration(account.totalSessionSeconds)}",
+                            ?: "Đã mở ${account.openCount} lần • ${formatCompactDuration(account.totalSessionSeconds)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MuseColors.TextSecondary,
                         maxLines = 1,
@@ -1453,10 +1453,10 @@ private fun AccountTokenPopupDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (isWarmInRam) {
-                        CompactPillTag("RAM Aktif", MuseColors.StatusLiveBg, MuseColors.StatusLiveText)
+                        CompactPillTag("RAM hoạt động", MuseColors.StatusLiveBg, MuseColors.StatusLiveText)
                     }
                     if (hasSavedCookie) {
-                        CompactPillTag("Cookie Login", MuseColors.StatusInfoBg, MuseColors.StatusInfoText)
+                        CompactPillTag("Cookie đăng nhập", MuseColors.StatusInfoBg, MuseColors.StatusInfoText)
                     }
                     if (account.unreadCount > 0) {
                         CompactPillTag("${account.unreadCount} pesan", MuseColors.StatusDangerBg, MuseColors.StatusDangerText)
@@ -1465,7 +1465,7 @@ private fun AccountTokenPopupDialog(
                         CompactPillTag("${account.pendingApprovalsCount} approval", MuseColors.AccentSoft, MuseColors.AccentText)
                     }
                     if (account.sessionExpired) {
-                        CompactPillTag("Sesi Kedaluwarsa", MuseColors.StatusDangerBg, MuseColors.StatusDangerText)
+                        CompactPillTag("Phiên hết hạn", MuseColors.StatusDangerBg, MuseColors.StatusDangerText)
                     } else if (!account.vmState.isNullOrBlank()) {
                         CompactPillTag("VM ${account.vmState}", MuseColors.SurfaceSoft, MuseColors.TextSecondary)
                     }
@@ -1488,7 +1488,7 @@ private fun AccountTokenPopupDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Sisa Token",
+                                text = "Hạn mức token",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MuseColors.TextPrimary
                             )
@@ -1499,7 +1499,7 @@ private fun AccountTokenPopupDialog(
 
                         if (quota == null) {
                             Text(
-                                text = "Kuota belum tersinkron. Masuk ke akun yang sudah login di muse.ai untuk membaca sisa token Weekly & Additional.",
+                                text = "Hạn mức chưa đồng bộ. Mở tài khoản đã đăng nhập muse.ai để xem hạn mức tuần và bổ sung.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MuseColors.TextSecondary
                             )
@@ -1512,9 +1512,9 @@ private fun AccountTokenPopupDialog(
                                     else -> MuseColors.StatusLive
                                 }
                                 PopupQuotaBar(
-                                    label = "Weekly Token",
-                                    primaryValue = "Sisa $leftPct% ($usedPct% terpakai)",
-                                    subCaption = if (quota.weeklyResetText.isNotEmpty()) "Reset: ${quota.weeklyResetText}" else "",
+                                    label = "Hạn mức tuần",
+                                    primaryValue = "Còn $leftPct% (đã dùng $usedPct%)",
+                                    subCaption = if (quota.weeklyResetText.isNotEmpty()) "Đặt lại: ${quota.weeklyResetText}" else "",
                                     usedPercent = usedPct,
                                     barColor = barColor
                                 )
@@ -1528,11 +1528,11 @@ private fun AccountTokenPopupDialog(
                                         append(quota.additionalLeftText)
                                         if (quota.additionalUsedPercent != null) append(" (sisa $extraLeftPct%)")
                                     } else {
-                                        append("Sisa $extraLeftPct% ($extraUsed% terpakai)")
+                                        append("Còn $extraLeftPct% (đã dùng $extraUsed%)")
                                     }
                                 }
                                 PopupQuotaBar(
-                                    label = if (quota.additionalPermanent) "Additional • Permanen" else "Additional Token",
+                                    label = if (quota.additionalPermanent) "Bổ sung • Vĩnh viễn" else "Hạn mức bổ sung",
                                     primaryValue = primaryVal,
                                     subCaption = "",
                                     usedPercent = extraUsed,
@@ -1542,7 +1542,7 @@ private fun AccountTokenPopupDialog(
 
                             if (quota.syncedAtText.isNotEmpty()) {
                                 Text(
-                                    text = "Terakhir sinkron: ${quota.syncedAtText}",
+                                    text = "Đồng bộ lần cuối: ${quota.syncedAtText}",
                                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                                     color = MuseColors.TextMuted
                                 )
@@ -1559,25 +1559,25 @@ private fun AccountTokenPopupDialog(
                 ) {
                     PopupMiniAction(
                         icon = Icons.Rounded.PhotoCamera,
-                        label = "Avatar",
+                        label = "Ảnh đại diện",
                         tint = MuseColors.TextPrimary,
                         onClick = onEditAvatar
                     )
                     PopupMiniAction(
                         icon = Icons.Rounded.Edit,
-                        label = "Nama",
+                        label = "Tên",
                         tint = MuseColors.TextPrimary,
                         onClick = onRename
                     )
                     PopupMiniAction(
                         icon = Icons.Rounded.Refresh,
-                        label = "Reset",
+                        label = "Đặt lại",
                         tint = MuseColors.AccentText,
                         onClick = onReset
                     )
                     PopupMiniAction(
                         icon = Icons.Rounded.DeleteOutline,
-                        label = "Hapus",
+                        label = "Xóa",
                         tint = MuseColors.StatusDanger,
                         onClick = onDelete
                     )
@@ -1593,7 +1593,7 @@ private fun AccountTokenPopupDialog(
                     contentColor = Color.White
                 )
             ) {
-                Text("Masuk Akun", style = MaterialTheme.typography.labelLarge)
+                Text("Mở tài khoản", style = MaterialTheme.typography.labelLarge)
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(
                     imageVector = Icons.Rounded.NorthEast,
@@ -1604,7 +1604,7 @@ private fun AccountTokenPopupDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Tutup", color = MuseColors.TextSecondary)
+                Text("Đóng", color = MuseColors.TextSecondary)
             }
         }
     )
@@ -1747,14 +1747,14 @@ private fun EditorialBottomNavBar(
         ) {
             BottomNavIconItem(
                 icon = Icons.Rounded.Home,
-                label = "Akun",
+                label = "Tài khoản",
                 selected = selectedTab == HomeTab.ACCOUNTS,
                 badgeCount = totalUnread,
                 onClick = { onTabSelected(HomeTab.ACCOUNTS) }
             )
             BottomNavIconItem(
                 icon = Icons.Rounded.QueryStats,
-                label = "Monitor",
+                label = "Giám sát",
                 selected = selectedTab == HomeTab.MONITOR,
                 onClick = { onTabSelected(HomeTab.MONITOR) }
             )
@@ -1770,7 +1770,7 @@ private fun EditorialBottomNavBar(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
-                        contentDescription = "Tambah Akun",
+                        contentDescription = "Thêm tài khoản",
                         tint = Color.White,
                         modifier = Modifier.size(24.dp)
                     )
@@ -1779,13 +1779,13 @@ private fun EditorialBottomNavBar(
 
             BottomNavIconItem(
                 icon = Icons.Rounded.Groups,
-                label = "Grup",
+                label = "Nhóm",
                 selected = selectedTab == HomeTab.GROUP_ROOM,
                 onClick = { onTabSelected(HomeTab.GROUP_ROOM) }
             )
             BottomNavIconItem(
                 icon = Icons.Rounded.Settings,
-                label = "Pengaturan",
+                label = "Cài đặt",
                 selected = selectedTab == HomeTab.SETTINGS,
                 onClick = { onTabSelected(HomeTab.SETTINGS) }
             )
@@ -1875,7 +1875,7 @@ internal fun LightPageHeader(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Segarkan telemetri",
+                        contentDescription = "Làm mới giám sát",
                         tint = MuseColors.TextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -1893,7 +1893,7 @@ internal fun LightPageHeader(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
-                        contentDescription = "Tambah akun",
+                        contentDescription = "Thêm tài khoản",
                         tint = MuseColors.Accent,
                         modifier = Modifier.size(22.dp)
                     )
@@ -1964,7 +1964,7 @@ private fun ChangeAvatarSheet(
                 AccountAvatar(account = previewAccount, size = 64.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Ganti Avatar & Warna Kartu",
+                        text = "Đổi ảnh đại diện và màu thẻ",
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                         color = MuseColors.TextPrimary
                     )
@@ -1997,7 +1997,7 @@ private fun ChangeAvatarSheet(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Pilih dari Galeri", style = MaterialTheme.typography.labelLarge)
+                    Text("Chọn từ thư viện", style = MaterialTheme.typography.labelLarge)
                 }
 
                 if (!account.avatarPath.isNullOrBlank() && !clearPhoto) {
@@ -2007,14 +2007,14 @@ private fun ChangeAvatarSheet(
                         border = BorderStroke(1.dp, MuseColors.BorderStrong),
                         modifier = Modifier.height(46.dp)
                     ) {
-                        Text("Hapus Foto", color = MuseColors.StatusDanger)
+                        Text("Xóa ảnh", color = MuseColors.StatusDanger)
                     }
                 }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Ikon Bawaan",
+                    text = "Biểu tượng mặc định",
                     style = MaterialTheme.typography.labelLarge,
                     color = MuseColors.TextSecondary
                 )
@@ -2063,7 +2063,7 @@ private fun ChangeAvatarSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Tema Gradien Kartu",
+                    text = "Màu chuyển sắc thẻ",
                     style = MaterialTheme.typography.labelLarge,
                     color = MuseColors.TextSecondary
                 )
@@ -2113,7 +2113,7 @@ private fun ChangeAvatarSheet(
                     .fillMaxWidth()
                     .height(48.dp)
             ) {
-                Text("Simpan Perubahan", style = MaterialTheme.typography.labelLarge)
+                Text("Lưu thay đổi", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -2137,16 +2137,16 @@ private fun EmptyAccountsCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = if (isFiltered) "Tidak ada kartu di filter ini" else "Belum ada akun Muse",
+                text = if (isFiltered) "Không có thẻ nào trong bộ lọc này" else "Chưa có tài khoản Muse",
                 style = MaterialTheme.typography.titleMedium,
                 color = MuseColors.TextPrimary,
                 textAlign = TextAlign.Center
             )
             Text(
                 text = if (isFiltered) {
-                    "Pilih filter Semua atau tambah kartu akun baru."
+                    "Chọn bộ lọc Tất cả hoặc thêm thẻ tài khoản mới."
                 } else {
-                    "Tambahkan profil pertama untuk mulai login ke muse.ai."
+                    "Thêm hồ sơ đầu tiên để bắt đầu đăng nhập vào muse.ai."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MuseColors.TextSecondary,
@@ -2160,7 +2160,7 @@ private fun EmptyAccountsCard(
                     color = MuseColors.Accent
                 ) {
                     Text(
-                        text = "Tambah Akun Pertama",
+                        text = "Thêm tài khoản đầu tiên",
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
@@ -2186,7 +2186,7 @@ private fun RenameAccountDialog(
         shape = RoundedCornerShape(22.dp),
         title = {
             Text(
-                text = "Ubah Nama Profil",
+                text = "Đổi tên hồ sơ",
                 style = MaterialTheme.typography.titleMedium,
                 color = MuseColors.TextPrimary
             )
@@ -2196,7 +2196,7 @@ private fun RenameAccountDialog(
                 value = text,
                 onValueChange = { if (it.length <= 32) text = it },
                 singleLine = true,
-                label = { Text("Nama Akun") },
+                label = { Text("Tên tài khoản") },
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = MuseColors.Accent,
@@ -2215,12 +2215,12 @@ private fun RenameAccountDialog(
                 onClick = { onConfirm(trimmed) },
                 enabled = trimmed.isNotEmpty()
             ) {
-                Text("Simpan", color = MuseColors.Accent, fontWeight = FontWeight.Bold)
+                Text("Lưu", color = MuseColors.Accent, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Batal", color = MuseColors.TextSecondary)
+                Text("Hủy", color = MuseColors.TextSecondary)
             }
         }
     )
@@ -2264,21 +2264,21 @@ private fun ConfirmActionDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Batal", color = MuseColors.TextSecondary)
+                Text("Hủy", color = MuseColors.TextSecondary)
             }
         }
     )
 }
 
 internal fun formatCompactDuration(totalSeconds: Long): String {
-    if (totalSeconds <= 0L) return "0m"
+    if (totalSeconds <= 0L) return "0 phút"
     val hours = totalSeconds / 3600L
     val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
     return when {
-        hours > 0L -> "${hours}j ${minutes}m"
-        minutes > 0L -> "${minutes}m"
-        else -> "${seconds}d"
+        hours > 0L -> "${hours} giờ ${minutes} phút"
+        minutes > 0L -> "${minutes} phút"
+        else -> "${seconds} giây"
     }
 }
 
