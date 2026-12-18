@@ -46,10 +46,13 @@ import com.museai.container.ui.MuseUsageQuota
 import com.museai.container.ui.MuseVaultTheme
 import com.museai.container.ui.WebViewWorkspaceScreen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+private const val ACCOUNT_SLEEP_GRACE_MS = 45_000L
 
 class MainActivity : ComponentActivity() {
     private lateinit var accountRepository: AccountRepository
@@ -110,6 +113,8 @@ class MainActivity : ComponentActivity() {
     private var lastHomeBackPressedMs: Long = 0L
     private var lastUpdateCheckElapsedMs: Long = 0L
     private lateinit var spaceWebViewBridge: SpaceWebViewBridge
+    private lateinit var voiceCallManager: VoiceCallManager
+    private val sleepJobs = mutableMapOf<String, Job>()
 
     private var installedVersion by mutableStateOf("1.3.3")
     private var availableUpdate by mutableStateOf<AppUpdateInfo?>(null)
@@ -140,13 +145,21 @@ class MainActivity : ComponentActivity() {
             descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         spaceWebViewBridge = SpaceWebViewBridge(::prepareAccountWebViewForSpace)
+        voiceCallManager = VoiceCallManager(this)
         groupRoom = GroupRoom(
             scope = lifecycleScope,
-            spaceClient = CloudflareSpaceClient(this),
+            spaceClient = LocalSpaceStore(this),
             webBridge = spaceWebViewBridge,
             onAccountTurnFinished = { accountId ->
                 webViewManager.resetUnreadBaseline(accountId)
-            }
+            },
+            onAccountIdle = { accountId -> scheduleAccountSleep(accountId) },
+            onAgentReply = { member, replyText ->
+                if (member.account.id in groupRoom.callMemberIds) {
+                    voiceCallManager.speak(replyText)
+                }
+            },
+            onCallEnded = { voiceCallManager.stop() }
         )
         accounts = accountRepository.loadAccounts()
         dailyActivity = accountRepository.loadRecentDailyActivity()
@@ -178,8 +191,10 @@ class MainActivity : ComponentActivity() {
                         val isTelemetryTab = selectedHomeTab == HomeTab.MONITOR
                         refreshTelemetry(probeNetwork = telemetry.museOnline == null, checkCookies = true)
                         if (selectedHomeTab == HomeTab.GROUP_ROOM) {
+                            // Hemat RAM: opening the group only refreshes the
+                            // roster. Accounts wake when tagged, called, or
+                            // explicitly woken one by one.
                             refreshGroupRoom()
-                            warmGroupRoomAgents()
                         }
                         if (isTelemetryTab) {
                             while (activeAccountId == null && selectedHomeTab == HomeTab.MONITOR) {
@@ -448,22 +463,30 @@ class MainActivity : ComponentActivity() {
         groupRoom.syncAccounts(accounts, cookies)
     }
 
-    private fun warmGroupRoomAgents() {
-        val toWarm = groupRoom.members.filter { it.hasSavedCookie }.take(6)
-        toWarm.forEach { groupRoom.markUnreadSuppressed(it.account.id, 10_000L) }
-        lifecycleScope.launch {
-            spaceWebViewBridge.warmAccounts(toWarm)
-            toWarm.forEach {
-                groupRoom.markUnreadSuppressed(it.account.id, 4_000L)
-                webViewManager.resetUnreadBaseline(it.account.id)
+    private fun cancelAccountSleep(accountId: String) {
+        sleepJobs.remove(accountId)?.cancel()
+    }
+
+    private fun scheduleAccountSleep(accountId: String) {
+        cancelAccountSleep(accountId)
+        sleepJobs[accountId] = lifecycleScope.launch {
+            delay(ACCOUNT_SLEEP_GRACE_MS)
+            sleepJobs.remove(accountId)
+            val stillNeeded = activeAccountId == accountId ||
+                accountId in groupRoom.activeDispatchAccountIds ||
+                accountId in groupRoom.callMemberIds
+            if (!stillNeeded) {
+                // Profile cookies survive; only the live WebView is freed.
+                webViewManager.destroyWebView(accountId, clearCache = false)
+                warmAccountIds = webViewManager.warmAccountIds
             }
-            warmAccountIds = webViewManager.warmAccountIds
         }
     }
 
     private fun warmGroupRoomAgent(account: MuseAccount) {
         val member = groupRoom.members.firstOrNull { it.account.id == account.id } ?: return
         if (!member.hasSavedCookie) return
+        cancelAccountSleep(account.id)
         groupRoom.markUnreadSuppressed(member.account.id, 10_000L)
         lifecycleScope.launch {
             spaceWebViewBridge.warmAccounts(listOf(member))
@@ -474,6 +497,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun prepareAccountWebViewForSpace(account: MuseAccount): android.webkit.WebView {
+        cancelAccountSleep(account.id)
         webViewManager.setAccountEventCallbacks(
             accountId = account.id,
             onIdentityDetected = { name ->
@@ -638,6 +662,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openAccount(account: MuseAccount) {
+        cancelAccountSleep(account.id)
         if (activeAccountId != null && activeAccountId != account.id) {
             flushActiveSessionDuration()
         }
@@ -917,6 +942,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        sleepJobs.values.forEach { it.cancel() }
+        sleepJobs.clear()
+        if (::voiceCallManager.isInitialized) voiceCallManager.shutdown()
         flushActiveSessionDuration()
         pendingFileCallback?.onReceiveValue(null)
         pendingFileCallback = null

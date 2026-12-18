@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -43,9 +44,12 @@ internal data class PendingGroupAttachment(
 
 internal class GroupRoom(
     private val scope: CoroutineScope,
-    private val spaceClient: CloudflareSpaceClient,
+    private val spaceClient: LocalSpaceStore,
     private val webBridge: SpaceWebViewBridge? = null,
-    private val onAccountTurnFinished: (String) -> Unit = {}
+    private val onAccountTurnFinished: (String) -> Unit = {},
+    private val onAccountIdle: (String) -> Unit = {},
+    private val onAgentReply: (RoomMember, String) -> Unit = { _, _ -> },
+    private val onCallEnded: () -> Unit = {}
 ) {
     var config by mutableStateOf(spaceClient.loadConfig())
         private set
@@ -59,6 +63,9 @@ internal class GroupRoom(
         private set
     var replyingTo by mutableStateOf<SpaceMessage?>(null)
         private set
+    /** Accounts in the active voice call. Only these are woken for call turns. */
+    var callMemberIds by mutableStateOf<Set<String>>(emptySet())
+        private set
 
     var isTestingConnection by mutableStateOf(false)
         private set
@@ -70,8 +77,6 @@ internal class GroupRoom(
         private set
     var isSending by mutableStateOf(false)
         private set
-    var isTranscribingVoice by mutableStateOf(false)
-        private set
     var dispatchStatus by mutableStateOf<String?>(null)
         private set
     var activeDispatchAccountIds by mutableStateOf<Set<String>>(emptySet())
@@ -82,6 +87,9 @@ internal class GroupRoom(
     private var pollingJob: Job? = null
     private val activeDispatchJobs = CopyOnWriteArrayList<Job>()
     private val accountMutexes = ConcurrentHashMap<String, Mutex>()
+    // Hemat RAM: at most two tagged accounts have a live WebView turn at once;
+    // further tagged accounts queue instead of all waking together.
+    private val dispatchSemaphore = Semaphore(MAX_PARALLEL_DISPATCH)
     private val activeTurnCounts = ConcurrentHashMap<String, AtomicInteger>()
     private val statusByAccount = ConcurrentHashMap<String, String>()
     private val suppressUnreadUntilMs = ConcurrentHashMap<String, Long>()
@@ -120,12 +128,12 @@ internal class GroupRoom(
         errorMessage = null
         if (!saved.isConfigured) {
             isConnected = false
-            connectionStatus = "URL Cloudflare Worker belum diisi"
+            connectionStatus = "Ruang lokal belum siap"
             onResult(false, connectionStatus!!)
             return
         }
         isTestingConnection = true
-        connectionStatus = "Menguji koneksi Space..."
+        connectionStatus = "Menyiapkan ruang lokal..."
         scope.launch {
             val res = spaceClient.testHealth(saved)
             isTestingConnection = false
@@ -136,7 +144,7 @@ internal class GroupRoom(
                 onResult(true, okMsg)
             }.onFailure { err ->
                 isConnected = false
-                val msg = err.localizedMessage ?: "Gagal terhubung ke Cloudflare Space"
+                val msg = err.localizedMessage ?: "Gagal menyiapkan ruang lokal"
                 connectionStatus = msg
                 onResult(false, msg)
             }
@@ -329,35 +337,20 @@ internal class GroupRoom(
         draft = "$current$sep$clean"
     }
 
-    fun transcribeRecordedAudio(
-        audioBytes: ByteArray,
-        onFinished: (errorMsg: String?) -> Unit = {}
-    ) {
-        if (isTranscribingVoice) return
-        if (audioBytes.size < 512) {
-            onFinished("Rekaman terlalu pendek. Tahan atau bicara sedikit lebih lama.")
+    fun startCall(targets: List<RoomMember>) {
+        val ready = targets.filter { it.hasSavedCookie }
+        if (ready.isEmpty()) {
+            errorMessage = "Pilih akun yang sudah login untuk memulai call."
             return
         }
-        isTranscribingVoice = true
+        callMemberIds = ready.map { it.account.id }.toSet()
+        selectedIds = callMemberIds
         errorMessage = null
-        val activeConfig = config
-        scope.launch {
-            val base64 = withContext(Dispatchers.IO) {
-                Base64.encodeToString(audioBytes, Base64.NO_WRAP)
-            }
-            val result = spaceClient.transcribeAudio(activeConfig, base64, language = "id")
-            isTranscribingVoice = false
-            result.onSuccess { text ->
-                if (text.isNotBlank()) {
-                    appendDictatedText(text)
-                    onFinished(null)
-                } else {
-                    onFinished("Suara tidak terdengar jelas, coba ulangi.")
-                }
-            }.onFailure { err ->
-                onFinished(err.localizedMessage ?: "Gagal mengubah suara menjadi teks.")
-            }
-        }
+    }
+
+    fun endCall() {
+        callMemberIds = emptySet()
+        onCallEnded()
     }
 
     fun agentPromptFor(member: RoomMember): String =
@@ -431,10 +424,12 @@ internal class GroupRoom(
         } else {
             extractMentionedMembers(message.text, members, excludeAccountId = null)
         }
-        val targets = mentionedMembers.ifEmpty {
-            members.filter { it.hasSavedCookie }.take(6).ifEmpty { members.take(1) }
+        // Only accounts mentioned in the original message are woken.
+        val targets = mentionedMembers
+        if (targets.isEmpty()) {
+            errorMessage = "Pesan ini tidak men-tag akun mana pun. Tag akun tujuan dulu, lalu kirim ulang."
+            return
         }
-        if (targets.isEmpty()) return
         errorMessage = null
         launchParallelAgentRelay(
             activeConfig = config,
@@ -477,19 +472,25 @@ internal class GroupRoom(
     }
 
     fun send(context: Context): String? {
-        if (!config.isConfigured) return "Atur URL Cloudflare Space terlebih dahulu."
+        if (!config.isConfigured) return "Ruang lokal belum siap."
         if (isSending) return "Sedang mengirim pesan..."
 
         val rawInput = draft.trim()
         val attachedItems = pendingAttachments.toList()
         if (rawInput.isEmpty() && attachedItems.isEmpty()) return "Tulis pesan atau lampirkan file terlebih dahulu."
 
-        val explicitRecipients = resolvedSelectedMembers()
-        val dispatchTargets = if (explicitRecipients.isNotEmpty()) {
-            explicitRecipients
-        } else {
-            members.filter { it.hasSavedCookie }.take(6).ifEmpty { members.take(1) }
+        val wantsEveryone = EVERYONE_MENTION.containsMatchIn(rawInput)
+        val explicitRecipients = when {
+            wantsEveryone -> members.filter { it.hasSavedCookie }
+            else -> resolvedSelectedMembers().ifEmpty {
+                // Voice-call turns go only to the accounts in the call.
+                members.filter { it.account.id in callMemberIds }
+            }
         }
+        if (explicitRecipients.isEmpty()) {
+            return "Tag minimal satu akun (@nama) atau tulis @semua. Akun yang tidak di-tag tidak dibangunkan."
+        }
+        val dispatchTargets = explicitRecipients
 
         val replyTarget = replyingTo
         val mentionHandles = explicitRecipients.map { it.mention }
@@ -659,7 +660,14 @@ internal class GroupRoom(
                     readyTargets.map { member ->
                         async(Dispatchers.Default) {
                             val mutex = accountMutexes.computeIfAbsent(member.account.id) { Mutex() }
+                            var permitAcquired = false
                             try {
+                                if (!dispatchSemaphore.tryAcquire()) {
+                                    statusByAccount[member.account.id] = "Antre: ${member.account.label}..."
+                                    scope.launch(Dispatchers.Main) { publishAggregateStatus() }
+                                    dispatchSemaphore.acquire()
+                                }
+                                permitAcquired = true
                                 mutex.withLock {
                                     val turnResult = bridge.dispatchTurn(
                                         member = member,
@@ -671,6 +679,11 @@ internal class GroupRoom(
                                         fromSender = fromSender,
                                         relayDepth = relayDepth,
                                         attachments = attachments,
+                                        replyStableMs = if (member.account.id in callMemberIds) {
+                                            CALL_REPLY_STABLE_MS
+                                        } else {
+                                            GROUP_REPLY_STABLE_MS
+                                        },
                                         onProgress = { status ->
                                             val labeledStatus = if (!fromSender.isNullOrBlank()) {
                                                 "Estafet: $status"
@@ -721,6 +734,8 @@ internal class GroupRoom(
                                                 }
                                             }
 
+                                            onAgentReply(member, replyText)
+
                                             // Automatic agent-to-agent estafet when this agent tags another Muse account
                                             val savedMsg = publishedReply
                                             if (savedMsg != null &&
@@ -745,6 +760,7 @@ internal class GroupRoom(
                                     }
                                 }
                             } finally {
+                                if (permitAcquired) dispatchSemaphore.release()
                                 markUnreadSuppressed(member.account.id, 5_000L)
                                 withContext(Dispatchers.Main) {
                                     onAccountTurnFinished(member.account.id)
@@ -752,6 +768,9 @@ internal class GroupRoom(
                                     if (remaining <= 0) {
                                         activeTurnCounts.remove(member.account.id)
                                         statusByAccount.remove(member.account.id)
+                                        // Let the host sleep this WebView after a
+                                        // grace period to give the RAM back.
+                                        onAccountIdle(member.account.id)
                                     }
                                     publishAggregateStatus()
                                 }
@@ -773,6 +792,10 @@ internal class GroupRoom(
 }
 
 private const val MAX_AGENT_RELAY_DEPTH = 4
+private const val MAX_PARALLEL_DISPATCH = 2
+private const val GROUP_REPLY_STABLE_MS = 10_000L
+private const val CALL_REPLY_STABLE_MS = 2_500L
+private val EVERYONE_MENTION = Regex("(?i)(?<![\\p{L}\\p{N}_@])@(semua|all|everyone)(?![\\p{L}\\p{N}_])")
 private const val MAX_GROUP_ATTACHMENTS = 3
 private const val MAX_ATTACHMENT_BYTES = 6L * 1024L * 1024L
 private val ROOM_MENTION = Regex("(?<![\\p{L}\\p{N}_@])@([a-zA-Z0-9_-]+)")

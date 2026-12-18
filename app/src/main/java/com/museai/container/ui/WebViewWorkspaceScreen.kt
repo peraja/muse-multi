@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.QueryStats
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -42,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 
 @Composable
 fun WebViewWorkspaceScreen(
@@ -71,7 +74,23 @@ fun WebViewWorkspaceScreen(
     modifier: Modifier = Modifier
 ) {
     var loadProgress by remember(activeAccount.id) { mutableIntStateOf(0) }
+    var showBlankOverlay by remember(activeAccount.id) { mutableStateOf(false) }
     var currentWebView by remember(activeAccount.id) { mutableStateOf<WebView?>(null) }
+
+    // Blank watchdog: if a switched-to WebView is still on about:blank after
+    // a grace period, reload its saved URL once and say so on screen instead
+    // of leaving a silent empty page. A live page is never reloaded.
+    LaunchedEffect(activeAccount.id, renderEpoch) {
+        showBlankOverlay = false
+        delay(1_200L)
+        val webView = currentWebView
+        if (webView != null && (webView.url.isNullOrBlank() || webView.url == "about:blank")) {
+            showBlankOverlay = true
+            webView.loadUrl(
+                com.museai.container.MuseWebViewManager.resolveInitialUrl(webView.context, activeAccount)
+            )
+        }
+    }
     var switcherMenuExpanded by remember(activeAccount.id) { mutableStateOf(false) }
     var moreMenuExpanded by remember(activeAccount.id) { mutableStateOf(false) }
 
@@ -440,6 +459,7 @@ fun WebViewWorkspaceScreen(
                 .fillMaxWidth()
         ) {
             key(activeAccount.id, renderEpoch) {
+                val accountId = activeAccount.id
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
@@ -454,15 +474,42 @@ fun WebViewWorkspaceScreen(
                     },
                     update = { webView ->
                         currentWebView = webView
-                        webView.resumeTimers()
-                        webView.onResume()
+                        webView.visibility = android.view.View.VISIBLE
+                        webView.alpha = 1f
+                        webView.post {
+                            webView.resumeTimers()
+                            webView.onResume()
+                            webView.requestLayout()
+                            webView.invalidate()
+                        }
                     },
                     onRelease = { webView ->
-                        // Move warm WebView into hidden always-attached host so Chromium keeps JS/SSE running
+                        // Move warm WebView into hidden always-attached host so Chromium keeps JS/SSE running.
+                        // Use the id captured for this key, not the newest
+                        // active account, so switching cannot detach the
+                        // wrong account's WebView.
                         (webView.parent as? ViewGroup)?.removeView(webView)
-                        latestOnWebViewDetached(activeAccount.id)
+                        latestOnWebViewDetached(accountId)
                     }
                 )
+            }
+
+            if (showBlankOverlay || loadProgress in 1..99) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MuseColors.ObsidianBg.copy(alpha = 0.72f)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(color = MuseColors.Accent)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Memuat akun ${activeAccount.label}...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MuseColors.WorkspaceTextPrimary
+                    )
+                }
             }
         }
     }

@@ -17,7 +17,7 @@ import org.json.JSONObject
 import kotlin.coroutines.resume
 
 /**
- * Bridges Cloudflare Space group turns with each account's isolated muse.ai WebView.
+ * Bridges local Muse Space group turns with each account's isolated muse.ai WebView.
  * Runs inside the full-size background host with synthetic native touch pokes and
  * visibility keepalive so muse.ai wakes, submits, and streams replies fully in the background.
  */
@@ -31,8 +31,8 @@ internal class SpaceWebViewBridge(
     private val prepareAccountWebView: (MuseAccount) -> WebView?
 ) {
     suspend fun warmAccounts(members: List<RoomMember>) = coroutineScope {
+        // Caller decides who wakes; never widen this to the first accounts.
         members.filter { it.hasSavedCookie }
-            .take(6)
             .map { member ->
                 async(Dispatchers.Default) {
                     try {
@@ -69,6 +69,7 @@ internal class SpaceWebViewBridge(
         fromSender: String? = null,
         relayDepth: Int = 0,
         attachments: List<LocalAttachmentPayload> = emptyList(),
+        replyStableMs: Long = 10_000L,
         onProgress: (String) -> Unit
     ): Result<String> {
         val account = member.account
@@ -139,6 +140,7 @@ internal class SpaceWebViewBridge(
             baselineAssistantCount = baselineAssistantCount,
             baselineLastAssistantText = baselineLastAssistantText,
             userMessageMarker = cleanMarker,
+            replyStableMs = replyStableMs,
             onStillThinking = { sec ->
                 if (sec >= 8) {
                     onProgress("${account.label} memproses (${sec}d)...")
@@ -290,6 +292,7 @@ internal class SpaceWebViewBridge(
         baselineAssistantCount: Int,
         baselineLastAssistantText: String,
         userMessageMarker: String,
+        replyStableMs: Long = 10_000L,
         onStillThinking: (Int) -> Unit
     ): String? {
         val pollJs = buildPollReplyJs(
@@ -332,7 +335,7 @@ internal class SpaceWebViewBridge(
                 } else {
                     val stableForMs = elapsedMs - lastChangedMs
                     // Never publish an intermediate answer while Muse is still running tools or a task.
-                    if (!isGenerating && stableForMs >= 10_000L) {
+                    if (!isGenerating && stableForMs >= replyStableMs) {
                         return lastCandidate
                     }
                 }

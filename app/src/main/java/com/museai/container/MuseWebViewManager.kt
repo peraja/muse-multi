@@ -127,6 +127,8 @@ class MuseWebViewManager {
                 setWebViewFocusability(existing, allowFocus = false)
             }
             existing.post {
+                existing.visibility = android.view.View.VISIBLE
+                existing.alpha = 1f
                 existing.resumeTimers()
                 existing.onResume()
                 if (!forBackground) {
@@ -134,6 +136,7 @@ class MuseWebViewManager {
                 }
                 existing.requestLayout()
                 existing.invalidate()
+                nudgeWebViewPaint(existing)
                 if (existing.url.isNullOrBlank() || existing.url == "about:blank") {
                     existing.loadUrl(getSavedOrDefaultUrl(context, account))
                 } else if (!forBackground) {
@@ -157,7 +160,9 @@ class MuseWebViewManager {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(0xFF060A07.toInt())
+            // Match the (light) muse.ai page so loading never looks like a
+            // dead black screen while switching accounts.
+            setBackgroundColor(0xFFF4F6FA.toInt())
             isVerticalScrollBarEnabled = true
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -170,7 +175,9 @@ class MuseWebViewManager {
                 }
 
                 override fun onViewDetachedFromWindow(v: View) {
-                    (v as? WebView)?.onPause()
+                    // Do not onPause() here: detaching is how account
+                    // switching reparents the WebView, and pausing mid-swap
+                    // leaves a blank surface when it comes back.
                 }
             })
 
@@ -898,7 +905,8 @@ class MuseWebViewManager {
     }
 
     companion object {
-        private const val MAX_WARM_WEBVIEWS = 6
+        // Active account + up to two dispatching accounts; the rest sleep.
+        private const val MAX_WARM_WEBVIEWS = 3
         private const val PREFS_LAST_URLS = "muse_last_urls"
 
         private fun isTransientMuseAuthOrCallbackUrl(url: String): Boolean {

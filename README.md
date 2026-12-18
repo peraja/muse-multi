@@ -84,7 +84,7 @@ Unduh file installer langsung tanpa perlu build ulang:
 | **Hemat RAM tanpa logout** | Buka tab **Monitor**, lalu tekan **Tutup** per akun atau **Bebaskan RAM** |
 | **Obrolan Grup Multi-Akun** | Buka tab **Grup**, ketik `@` untuk memilih akun (atau kirim ke semua), geser kiri untuk balas kutipan, geser kanan untuk tag nama saja |
 
-Tab **Grup (Muse Space)** menyediakan ruang obrolan privat otomatis per perangkat untuk memanggil satu atau beberapa akun Muse secara paralel di latar belakang. Ketuk ikon `⋮` pada tiap pesan untuk **Balas**, **Kirim ulang ke Muse**, atau **Hapus** pesan satuan.
+Tab **Grup (Muse Space)** menyediakan ruang obrolan privat yang tersimpan lokal di perangkat (tanpa Cloudflare/server ruang bersama) untuk memanggil akun Muse yang di-tag di latar belakang; akun yang tidak di-tag tetap tidur untuk menghemat RAM. Fitur Call push-to-talk membacakan balasan akun peserta call dengan TTS lokal, dan dikte suara memakai pengenalan suara sistem Android. Ketuk ikon `⋮` pada tiap pesan untuk **Balas**, **Kirim ulang ke Muse**, atau **Hapus** pesan satuan.
 
 ---
 
